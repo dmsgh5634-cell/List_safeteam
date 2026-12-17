@@ -1469,8 +1469,15 @@
 
     /* ---------- 수량 조절(슬라이더) 모달 ---------- */
 
-    // 열려 있는 수량 모달의 상태: { itemId, mode: 'out' | 'in', amount, max }
+    // 열려 있는 수량 모달의 상태: { itemId, mode: 'out' | 'in', value, max }
+    // - out 모드: value는 '변경 후 재고' (슬라이더 왼쪽 0 ~ 오른쪽 현재 재고, 초기값은 현재 재고 = 게이지 꽉 참)
+    // - in 모드: value는 '입고할 수량' (기존처럼 왼쪽 0에서 오른쪽으로 늘어남)
     let qtyModalState = null;
+
+    // 모달 상태에서 실제 반영될 수량(차감/입고할 수량)을 구한다
+    function qtyModalAmount(st, item) {
+      return st.mode === 'out' ? item.quantity - st.value : st.value;
+    }
 
     function openQtyModal(id, mode) {
       const item = state.items.find(i => i.id === id);
@@ -1481,8 +1488,9 @@
         return;
       }
       const max = isOut ? item.quantity : Math.max(item.quantity, 50);
-      const amount = isOut ? 0 : Math.min(1, max);
-      qtyModalState = { itemId: id, mode: isOut ? 'out' : 'in', amount, max };
+      // 차감 모달은 변경 후 재고가 현재 재고(오른쪽 끝 꽉 찬 상태)에서 시작한다
+      const value = isOut ? item.quantity : Math.min(1, max);
+      qtyModalState = { itemId: id, mode: isOut ? 'out' : 'in', value, max };
       const modal = document.getElementById('qtyModal');
       modal.classList.toggle('out', isOut);
       document.getElementById('qtyModalTitle').textContent = isOut ? '재고 차감 (−)' : '재고 입고 (+)';
@@ -1490,8 +1498,8 @@
       const range = document.getElementById('qtyRange');
       range.min = 0;
       range.max = max;
-      range.value = amount;
-      range.setAttribute('aria-label', isOut ? '차감할 수량' : '입고할 수량');
+      range.value = value;
+      range.setAttribute('aria-label', isOut ? '변경 후 재고' : '입고할 수량');
       modal.classList.add('open');
       updateQtyModal();
     }
@@ -1503,8 +1511,8 @@
       if (!item) { closeQtyModal(); return; }
       const unit = item.unit || '개';
       const isOut = st.mode === 'out';
-      const amt = st.amount;
-      const after = isOut ? item.quantity - amt : item.quantity + amt;
+      const amt = qtyModalAmount(st, item);
+      const after = isOut ? st.value : item.quantity + amt;
       document.getElementById('qtyItemName').textContent = item.name;
       document.getElementById('qtyItemMeta').textContent =
         `[${zoneName(item.zone_id)}] ${item.spec ? item.spec + ' · ' : ''}현재 재고 ${item.quantity}${unit}`;
@@ -1516,9 +1524,9 @@
       afterEl.className = 'rd-value' + (after === 0 ? ' zero' : '');
       const range = document.getElementById('qtyRange');
       range.max = st.max;
-      range.value = amt;
+      range.value = st.value;
       document.getElementById('qtyRangeMax').textContent = st.max + unit;
-      document.getElementById('qtyStepVal').textContent = amt + unit;
+      document.getElementById('qtyStepVal').textContent = st.value + unit;
       const save = document.getElementById('qtySave');
       save.disabled = amt <= 0;
       save.className = isOut ? 'out' : '';
@@ -1526,7 +1534,7 @@
       let hint = '';
       if (amt <= 0) {
         hint = isOut
-          ? (item.quantity <= 0 ? '재고가 0이라 뺄 수량이 없어요.' : '슬라이더나 −/+ 버튼으로 차감할 수량을 정해 주세요.')
+          ? (item.quantity <= 0 ? '재고가 0이라 뺄 수량이 없어요.' : '슬라이더를 왼쪽으로 내리거나 − 버튼으로 차감할 수량을 정해 주세요.')
           : '슬라이더나 −/+ 버튼으로 입고할 수량을 정해 주세요.';
       } else {
         const eul = josa(unit, '을', '를');
@@ -1539,13 +1547,16 @@
 
     function onQtyRange(v) {
       if (!qtyModalState) return;
-      qtyModalState.amount = clampInt(v, 0, qtyModalState.max, 0);
+      const dflt = qtyModalState.mode === 'out' ? qtyModalState.max : 0;
+      qtyModalState.value = clampInt(v, 0, qtyModalState.max, dflt);
       updateQtyModal();
     }
 
     function stepQty(d) {
       if (!qtyModalState) return;
-      qtyModalState.amount = clampInt(qtyModalState.amount + d, 0, qtyModalState.max, 0);
+      // − 버튼(d=-1)은 슬라이더 값을 1 줄이고, + 버튼(d=+1)은 1 늘린다.
+      // out 모드에서는 슬라이더 값이 '변경 후 재고'이므로 − 를 누르면 변경 후 재고가 줄고 차감량이 늘어난다.
+      qtyModalState.value = clampInt(qtyModalState.value + d, 0, qtyModalState.max, 0);
       updateQtyModal();
     }
 
@@ -1561,9 +1572,11 @@
       const item = state.items.find(i => i.id === st.itemId);
       if (!item) { closeQtyModal(); return; }
       const unit = item.unit || '개';
-      const amt = st.amount;
+      const amt = qtyModalAmount(st, item);
       if (amt <= 0) {
-        toast(st.mode === 'out' && item.quantity <= 0 ? '재고가 0이라 뺄 수량이 없어요.' : '조절할 수량을 정해 주세요.');
+        toast(st.mode === 'out'
+          ? (item.quantity <= 0 ? '재고가 0이라 뺄 수량이 없어요.' : '차감할 수량을 정해 주세요.')
+          : '조절할 수량을 정해 주세요.');
         return;
       }
       if (st.mode === 'out' && amt > item.quantity) {
