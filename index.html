@@ -1176,16 +1176,26 @@
         const overflows = () => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
         let size = base;
         let guard = 0;
+        // 1) 한 줄 유지: 글자를 조금씩 줄여 본다 ("▶ G구역"은 한 줄로)
         lbl.style.whiteSpace = 'nowrap';
+        lbl.style.wordBreak = 'keep-all';
         lbl.style.fontSize = size + 'px';
-        while (overflows() && size > 8.5 && guard++ < 16) {
+        while (overflows() && size > 10 && guard++ < 24) {
           size -= 0.5;
           lbl.style.fontSize = size + 'px';
         }
+        // 2) 그래도 넘치면 띄어쓰기 지점에서만 줄을 바꾼다 ("Deluge / Room")
         if (overflows()) {
-          // 한 단어로는 폭이 안 맞으면 띄어쓰기 지점에서만 줄을 바꾼다
           lbl.style.whiteSpace = 'normal';
-          while (overflows() && size > 6 && guard++ < 40) {
+          while (overflows() && size > 6 && guard++ < 60) {
+            size -= 0.5;
+            lbl.style.fontSize = size + 'px';
+          }
+        }
+        // 3) 마지막 수단: 한 글자 단위로 줄바꿈 (1칸짜리 블록을 가로로 쓸 때)
+        if (overflows()) {
+          lbl.style.wordBreak = 'break-all';
+          while (overflows() && size > 5 && guard++ < 80) {
             size -= 0.5;
             lbl.style.fontSize = size + 'px';
           }
