@@ -1624,12 +1624,12 @@
           : '숫자를 눌러 직접 입력하거나, 슬라이더·−/+ 버튼으로 입고할 수량을 정해 주세요.';
       } else if (!isOut && amt > st.baseMax) {
         const eul = josa(unit, '을', '를');
-        hint = `슬라이더 범위(${st.baseMax})보다 커도 입력한 ${amt}${unit}${eul} 그대로 입고하고 입출고 기록에 +${amt}로 남겨요.`;
+        hint = `슬라이더 범위(${st.baseMax})보다 커도 입력한 ${amt}${unit}${eul} 그대로 입고되고, 입출고 기록에 +${amt} 항목이 남아요.`;
       } else {
         const eul = josa(unit, '을', '를');
         hint = isOut
-          ? `한 번에 ${amt}${unit}${eul} 차감하고 입출고 기록에 -${amt}로 남겨요.`
-          : `한 번에 ${amt}${unit}${eul} 입고하고 입출고 기록에 +${amt}로 남겨요.`;
+          ? `한 번에 ${amt}${unit}${eul} 차감하고, 입출고 기록에 -${amt} 항목이 남아요.`
+          : `한 번에 ${amt}${unit}${eul} 입고하고, 입출고 기록에 +${amt} 항목이 남아요.`;
       }
       document.getElementById('qtyHint').textContent = hint;
     }
