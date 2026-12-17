@@ -191,6 +191,7 @@
       border: 1.5px solid #93c5fd;
       color: var(--primary);
     }
+    .blk.kind-zone.tappable { cursor: pointer; }
     .blk.kind-zone.tappable:active { transform: scale(0.98); background: var(--accent-soft); }
     /* 데스크탑에서 고른 구역 표시 */
     .blk.picked {
@@ -1684,21 +1685,33 @@
       if (tab === 'purchase') refreshPurchase();
     }
 
+    // 구역을 고르면 검색어는 지우고 그 구역 재고를 보여 준다
+    function clearSearchInput() {
+      if (!state.search) return;
+      state.search = '';
+      const si = document.getElementById('searchInput');
+      if (si) si.value = '';
+      const sc = document.getElementById('searchClear');
+      if (sc) sc.style.display = 'none';
+    }
+
     function openZone(zoneId) {
       if (state.editMode) return;
-      // 구역을 고르면 검색어는 지우고 그 구역 재고를 보여 준다
-      if (state.search) {
-        state.search = '';
-        const si = document.getElementById('searchInput');
-        if (si) si.value = '';
-        const sc = document.getElementById('searchClear');
-        if (sc) sc.style.display = 'none';
+      // 데스크탑: 이미 고른 구역을 다시 누르면 필터를 해제하고 전체 재고로 되돌린다
+      if (isDesktop() && state.selectedZone === zoneId) {
+        clearSearchInput();
+        clearZoneFilter();
+        return;
       }
+      clearSearchInput();
       state.selectedZone = zoneId;
       if (isDesktop()) {
+        // QR·해시로 들어와 tab이 zone으로 남아 있으면 해시도 고른 구역에 맞춘다
+        if (state.tab === 'zone') persistTab();
         render();
         return;
       }
+      // 모바일: 구역을 누르면 기존처럼 구역 목록(zone 탭)으로 들어간다
       state.tab = 'zone';
       syncNav();
       persistTab();
@@ -1709,6 +1722,12 @@
     function clearZoneFilter() {
       state.selectedZone = null;
       if (isDesktop()) {
+        // 구역 탭으로 들어와 있던 상태(QR 딥링크 등)도 해제 후 전체 도면 상태로 맞춘다
+        if (state.tab === 'zone') {
+          state.tab = 'map';
+          syncNav();
+          persistTab();
+        }
         render();
         return;
       }
@@ -2335,7 +2354,9 @@
       const layout = editing ? state.editLayout : state.layout;
       const hintLeft = editing
         ? '<span class="hint-text">블록을 눌러 선택 → 이동·크기·글씨 방향</span>'
-        : '<span class="hint-text">구역을 누르면 자재 목록이 열립니다</span>';
+        : (isDesktop() && state.selectedZone
+            ? '<span class="hint-text">같은 구역을 다시 누르면 전체 재고로 돌아갑니다</span>'
+            : '<span class="hint-text">구역을 누르면 자재 목록이 열립니다</span>');
       const hintRight = editing
         ? '<span class="edit-chip">편집 중</span>'
         : `<span class="hint-right">총 ${state.items.length}개 품목</span>
@@ -2617,7 +2638,11 @@
       const desk = isDesktop();
       if (desk === wasDesktop) return;
       wasDesktop = desk;
-      if (!desk) closeDrawer();
+      if (!desk) {
+        closeDrawer();
+        // 모바일 도면 탭은 구역 필터를 유지하지 않으므로 데스크탑의 선택 표시를 지운다
+        if (state.tab === 'map') state.selectedZone = null;
+      }
       syncNav();
       render();
     }
