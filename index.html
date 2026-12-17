@@ -572,13 +572,102 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 10px 12px;
+      padding: 10px 10px 10px 12px;
       margin-bottom: 8px;
       font-size: 13px;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
     }
+    .log-main { flex: 1; min-width: 0; }
+    .log-main strong { word-break: keep-all; }
+    .log-right { text-align: right; flex: 0 0 auto; }
+    .log-delta { font-weight: 700; }
+    .log-delta.plus { color: var(--success); }
+    .log-delta.minus { color: var(--danger); }
+    .log-del {
+      flex: 0 0 auto;
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid #fecaca;
+      background: #fef2f2;
+      color: var(--danger);
+      font-size: 15px;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }
+    .log-del:active { background: #fee2e2; }
+    .log-note {
+      font-size: 12px;
+      line-height: 1.45;
+      color: #475569;
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 11px;
+      margin-bottom: 10px;
+    }
+    .log-note b { color: var(--primary); }
+    .clear-logs-btn {
+      border: 1px solid #fecaca;
+      background: #fef2f2;
+      color: var(--danger);
+      border-radius: 10px;
+      padding: 7px 12px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .clear-logs-btn:active { background: #fee2e2; }
+    .log-more {
+      font-size: 11.5px;
+      color: var(--muted);
+      text-align: center;
+      padding: 8px 4px;
+      line-height: 1.4;
+    }
+
+    /* 확인 모달 */
+    #confirmModal { z-index: 70; align-items: center; }
+    .confirm-sheet {
+      background: var(--surface);
+      width: calc(100% - 40px);
+      max-width: 340px;
+      border-radius: 16px;
+      padding: 18px 16px 14px;
+      box-shadow: 0 12px 40px rgba(15,23,42,0.28);
+    }
+    .confirm-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 6px;
+      color: var(--primary);
+    }
+    .confirm-msg {
+      font-size: 13px;
+      color: #374151;
+      line-height: 1.5;
+      white-space: pre-line;
+      margin-bottom: 16px;
+    }
+    .confirm-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .confirm-actions button {
+      border-radius: 11px;
+      padding: 12px 6px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #confirmCancel { border: 1px solid var(--border); background: #f8fafc; color: var(--primary); }
+    #confirmOk { border: none; background: var(--accent); color: #fff; }
+    #confirmOk.danger { background: var(--danger); }
     .empty-box {
       text-align: center;
       padding: 36px 16px;
@@ -684,6 +773,18 @@
     <img id="photoFull" style="max-width:92vw; max-height:82vh; border-radius:14px; background:#fff;" />
   </div>
 
+  <!-- 확인(삭제) 모달 -->
+  <div id="confirmModal" class="modal-backdrop" onclick="if(event.target===this) resolveConfirm(false)">
+    <div class="confirm-sheet" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <div class="confirm-title" id="confirmTitle">확인</div>
+      <div class="confirm-msg" id="confirmMsg"></div>
+      <div class="confirm-actions">
+        <button id="confirmCancel" onclick="resolveConfirm(false)">취소</button>
+        <button id="confirmOk" onclick="resolveConfirm(true)">확인</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const ZONES = [
       { id: 'A', name: 'A구역' },
@@ -702,6 +803,7 @@
     const LAYOUT_ROW_ID = '_floor_layout_';
     const GRID_ROWS = 16;
     const GRID_COLS = 12;
+    const LOG_PAGE_LIMIT = 50; // 입출고 기록은 최근 50건만 불러와 보여 준다
     const KIND_NAMES = { zone: '자재 구역', room: '구조물', room107: '구조물', door: '출입구', shutter: '셔터' };
 
     // 실제 자재 구역 목록 (도면 저장용 예약 행은 항상 제외)
@@ -827,7 +929,7 @@
         try {
           const rows = await Promise.all([
             sbFetch('/rest/v1/items?select=*&order=updated_at.desc'),
-            sbFetch('/rest/v1/stock_logs?select=*&order=created_at.desc&limit=50'),
+            sbFetch(`/rest/v1/stock_logs?select=*&order=created_at.desc&limit=${LOG_PAGE_LIMIT}`),
             sbFetch('/rest/v1/zones?select=id,name,sort_order')
           ]);
           state.items = rows[0] || [];
@@ -1391,22 +1493,30 @@
           ${state.items.length ? state.items.map(i => renderItemCard(i, true)).join('') : '<div class="empty-box">등록된 자재가 없어요.</div>'}
         `;
       } else if (state.tab === 'logs') {
+        const shown = state.logs.slice(0, LOG_PAGE_LIMIT);
+        const moreHidden = state.logs.length > shown.length;
         main.innerHTML = `
-          <div class="section-head"><strong>최근 입출고·수정 기록</strong></div>
-          ${state.logs.length ? state.logs.slice(0, 50).map(l => `
+          <div class="section-head">
+            <strong>입출고 기록${shown.length ? ` · 최근 ${shown.length}건` : ''}</strong>
+            ${state.logs.length ? `<button class="clear-logs-btn" onclick="clearAllLogs()">🗑 전체 비우기</button>` : ''}
+          </div>
+          <div class="log-note">기록을 삭제해도 <b>현재 자재 재고 수량은 바뀌지 않고</b> 입출고 기록만 지워집니다.</div>
+          ${shown.length ? shown.map((l, i) => `
             <div class="log-row">
-              <div>
+              <div class="log-main">
                 <strong>[${zoneName(l.zone_id)}] ${escapeHtml(l.item_name)}</strong>
                 <div class="item-updated">${fmtTime(l.created_at)}</div>
               </div>
-              <div style="text-align:right">
-                <span style="font-weight:700; color:${l.delta >= 0 ? 'var(--success)' : 'var(--danger)'}">
+              <div class="log-right">
+                <span class="log-delta ${l.delta >= 0 ? 'plus' : 'minus'}">
                   ${l.delta > 0 ? '+' + l.delta : l.delta}
                 </span>
                 <div class="item-updated">잔여 ${l.after_qty}</div>
               </div>
+              <button class="log-del" onclick="deleteLog(${i})" aria-label="이 기록 삭제" title="이 기록 삭제">🗑</button>
             </div>
           `).join('') : '<div class="empty-box">아직 수량 변경 기록이 없어요.</div>'}
+          ${moreHidden ? `<div class="log-more">전체 ${state.logs.length}건 중 최근 ${LOG_PAGE_LIMIT}건만 표시합니다.<br/>더 오래된 기록까지 모두 지우려면 [전체 비우기]를 눌러 주세요.</div>` : ''}
         `;
       } else if (state.tab === 'settings') {
         const base = location.href.split('?')[0];
@@ -1581,6 +1691,133 @@
         render();
       }
       closeModal();
+    }
+
+    /* ---------- 확인 모달 ---------- */
+
+    let confirmResolve = null;
+
+    // 확인/삭제 의사를 Promise<boolean>으로 돌려주는 모달
+    function askConfirm(opts) {
+      const o = opts || {};
+      document.getElementById('confirmTitle').textContent = o.title || '확인';
+      document.getElementById('confirmMsg').textContent = o.message || '';
+      const okBtn = document.getElementById('confirmOk');
+      okBtn.textContent = o.okLabel || '확인';
+      okBtn.classList.toggle('danger', Boolean(o.danger));
+      document.getElementById('confirmCancel').textContent = o.cancelLabel || '취소';
+      document.getElementById('confirmModal').classList.add('open');
+      return new Promise(resolve => { confirmResolve = resolve; });
+    }
+
+    function resolveConfirm(answer) {
+      const modal = document.getElementById('confirmModal');
+      if (modal) modal.classList.remove('open');
+      const r = confirmResolve;
+      confirmResolve = null;
+      if (r) r(Boolean(answer));
+    }
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && confirmResolve) resolveConfirm(false);
+    });
+
+    /* ---------- 입출고 기록 삭제 ---------- */
+
+    // Supabase 테이블의 기록 총 건수 (content-range 헤더 사용, 실패 시 null)
+    async function countStockLogs() {
+      try {
+        const res = await fetch(state.sbUrl.replace(/\/$/, '') + '/rest/v1/stock_logs?select=id&limit=1', {
+          headers: {
+            'apikey': state.sbKey,
+            'Authorization': 'Bearer ' + state.sbKey,
+            'Prefer': 'count=exact',
+            'Range': '0-0'
+          }
+        });
+        if (!res.ok) return null;
+        const cr = res.headers.get('content-range') || '';
+        const total = cr.split('/')[1];
+        if (!total || total === '*') return null;
+        const n = parseInt(total, 10);
+        return isFinite(n) ? n : null;
+      } catch (e) {
+        console.error(e);
+        return null;
+      }
+    }
+
+    async function deleteLog(index) {
+      const log = state.logs[index];
+      if (!log) return;
+      const ok = await askConfirm({
+        title: '이 기록 삭제',
+        message: `[${zoneName(log.zone_id)}] ${log.item_name}\n${fmtTime(log.created_at)} 기록을 삭제할까요?\n\n자재 재고 수량은 그대로이고 입출고 기록만 지워집니다.`,
+        okLabel: '삭제',
+        danger: true
+      });
+      if (!ok) return;
+
+      if (isLive()) {
+        if (!log.id) { toast('이 기록은 삭제할 수 없어요. (ID 없음)'); return; }
+        try {
+          await sbFetch(`/rest/v1/stock_logs?id=eq.${encodeURIComponent(log.id)}`, { method: 'DELETE' });
+        } catch (e) {
+          console.error(e);
+          alert('기록 삭제에 실패했어요.\n' + (e.message || e));
+          return;
+        }
+      }
+
+      const at = state.logs.indexOf(log);
+      state.logs.splice(at >= 0 ? at : index, 1);
+      if (isLive()) {
+        render();
+        toast('기록 1건을 삭제했어요. 재고 수량은 그대로입니다.');
+        loadData(); // 다른 기기에서 쌓인 기록과 다시 맞춘다
+      } else {
+        saveLocal();
+        render();
+        toast('기록 1건을 삭제했어요. 재고 수량은 그대로입니다.');
+      }
+    }
+
+    async function clearAllLogs() {
+      if (!state.logs.length) return;
+      let total = state.logs.length;
+      if (isLive()) {
+        const n = await countStockLogs();
+        if (n !== null) total = n;
+      }
+      if (total <= 0) { toast('삭제할 기록이 없어요.'); return; }
+
+      const ok = await askConfirm({
+        title: '전체 기록 비우기',
+        message: `입출고 기록 ${total}건을 모두 삭제할까요?\n\n자재 재고 수량은 그대로이고, 입출고 기록만 지워집니다.\n삭제한 기록은 되돌릴 수 없습니다.`,
+        okLabel: `${total}건 모두 삭제`,
+        danger: true
+      });
+      if (!ok) return;
+
+      if (isLive()) {
+        try {
+          // PostgREST는 조건 없는 전체 삭제를 막으므로 항상 참인 조건(id not null)을 쓴다
+          await sbFetch('/rest/v1/stock_logs?id=not.is.null', { method: 'DELETE' });
+        } catch (e) {
+          console.error(e);
+          alert('전체 기록 삭제에 실패했어요.\n' + (e.message || e));
+          return;
+        }
+        state.logs = [];
+        render();
+        toast(`입출고 기록 ${total}건을 모두 비웠어요. 재고 수량은 그대로입니다.`);
+        loadData();
+      } else {
+        state.logs = [];
+        saveLocal();
+        render();
+        toast(`입출고 기록 ${total}건을 모두 비웠어요. 재고 수량은 그대로입니다.`);
+      }
     }
 
     // URL 파라미터(?zone=A 등)로 QR 진입 지원 — 예약 행(_floor_layout_)은 제외
