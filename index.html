@@ -2496,7 +2496,8 @@
 
     // 설정 · QR 연결 (모바일 settings 탭 / 데스크탑 ⚙️ 설정 드로어)
     function renderSettingsView() {
-      const base = location.href.split('?')[0];
+      // 화면 탭을 기억하는 해시(#tab=...)가 주소에 붙어 있어도 QR 주소에는 들어가지 않게 한다
+      const base = location.href.split('#')[0].split('?')[0];
       return `
         <div class="map-card" style="margin-bottom:12px">
           <div style="font-weight:700; margin-bottom:8px">🔗 Supabase 실시간 DB 연결</div>

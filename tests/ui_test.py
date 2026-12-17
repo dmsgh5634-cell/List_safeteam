@@ -227,6 +227,8 @@ def main():
         page.wait_for_timeout(300)
         c.eq(page.eval_on_selector('#settingsDrawer', 'el => getComputedStyle(el).display'), 'flex', '설정 드로어 열림')
         c.ok(page.eval_on_selector('#settingsDrawerBody', 'el => !!el.querySelector("#cfgUrl")'), '설정 드로어에 QR·연결 내용')
+        qr = page.eval_on_selector('#settingsDrawerBody code', 'el => el.textContent')
+        c.ok('?zone=' in qr and '#tab=' not in qr, 'QR 주소에 탭 해시가 섞이지 않음', f'({qr})')
         c.eq(dup_ids(page), [], 'DOM ID 중복 없음 (드로어 열림)')
         page.screenshot(path=f'{OUT}/03-desktop-settings-drawer.png')
         page.keyboard.press('Escape')
