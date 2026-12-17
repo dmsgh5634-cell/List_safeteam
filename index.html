@@ -1173,11 +1173,13 @@
         if (!lbl) return;
         const kind = el.dataset.kind || 'room';
         const base = kind === 'room107' ? 15 : (kind === 'zone' ? 12 : (kind === 'door' ? 10.5 : 11));
+        const labelText = lbl.textContent || '';
         const overflows = () => lbl.scrollWidth > el.clientWidth - 6 + 0.5 || lbl.scrollHeight > el.clientHeight - 6 + 0.5;
+        const longSpacey = /\s/.test(labelText) && labelText.length > 7; // "Deluge Room" 같은 긴 라벨은 두 줄이 더 잘 보인다
         let size = base;
         let guard = 0;
         // 1) 한 줄 유지: 글자를 조금씩 줄여 본다 ("▶ G구역"은 한 줄로)
-        lbl.style.whiteSpace = 'nowrap';
+        lbl.style.whiteSpace = longSpacey ? 'normal' : 'nowrap';
         lbl.style.wordBreak = 'keep-all';
         lbl.style.fontSize = size + 'px';
         while (overflows() && size > 10 && guard++ < 24) {
