@@ -192,6 +192,11 @@
       color: var(--primary);
     }
     .blk.kind-zone.tappable:active { transform: scale(0.98); background: var(--accent-soft); }
+    /* 데스크탑에서 고른 구역 표시 */
+    .blk.picked {
+      box-shadow: inset 0 0 0 2.5px var(--accent), 0 0 0 3px rgba(37,99,235,0.16);
+      background: var(--accent-soft);
+    }
     .blk.kind-room {
       background: #f1f5f9;
       border: 1.5px dashed #94a3b8;
@@ -1001,6 +1006,171 @@
       line-height: 1.35;
     }
     #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+    /* ===== 데스크탑 전용 3분할 대시보드 (1024px 이상) ===== */
+    /* 모바일 화면에서는 감추고, 1024px 이상에서만 3칼럼을 보여 준다 */
+    .dash { display: none; }
+    .drawer-backdrop { display: none; }
+
+    @media (min-width: 1024px) {
+      html, body { height: 100%; }
+      body {
+        height: 100dvh;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        padding-bottom: 0;
+      }
+      body.editing { padding-bottom: 0; }
+      /* 데스크탑에서는 제목·연결배지와 검색창을 한 줄에 둔다 */
+      header { position: static; flex: 0 0 auto; display: flex; align-items: center; gap: 18px; padding: 10px 16px; }
+      header .header-top { flex: 0 0 auto; margin-bottom: 0; gap: 10px; justify-content: flex-start; }
+      header .search-bar { flex: 1 1 auto; max-width: 680px; margin: 0 0 0 auto; height: 36px; }
+      nav.bottom-nav { display: none; }
+      main#appMain { display: none; }
+
+      .dash {
+        display: grid;
+        grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr) minmax(0, 1fr);
+        gap: 14px;
+        width: 100%;
+        max-width: 1560px;
+        margin: 0 auto;
+        padding: 14px;
+        flex: 1 1 auto;
+        min-height: 0;
+      }
+      .col {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        min-width: 0;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+      }
+      .col-head {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 12px;
+        border-bottom: 1px solid #eef2f7;
+      }
+      .col-head > strong { font-size: 14px; color: var(--primary); letter-spacing: -0.2px; }
+      .col-head .head-tools { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+      /* 칼럼마다 따로 스크롤된다 (재렌더를 해도 이 상자가 그대로라 스크롤 위치가 유지된다) */
+      .col-scroll {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 10px 12px 14px;
+        scrollbar-width: thin;
+      }
+      .col-scroll::-webkit-scrollbar { width: 8px; }
+      .col-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+      .col-scroll::-webkit-scrollbar-track { background: transparent; }
+      .col-count { font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+      .desk-btn {
+        border: 1px solid var(--border);
+        background: #f8fafc;
+        color: var(--primary);
+        border-radius: 9px;
+        padding: 6px 10px;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .desk-btn:active { background: #e2e8f0; }
+      /* 좁은 칼럼에 맞춰 품목 카드를 조금 조밀하게 */
+      .col .item-card { padding: 10px; gap: 8px; margin-bottom: 8px; }
+      .col .item-thumb { width: 52px; height: 52px; }
+      .col .qty-ctrl { gap: 4px; }
+      .col .qty-btn { width: 30px; height: 30px; font-size: 16px; }
+      .col .item-del { width: 34px; height: 34px; }
+      .col .qty-val { min-width: 26px; }
+      .col .empty-box { padding: 26px 12px; }
+
+      /* 도면 편집 도크는 칼럼 안에 두고 칼럼과 함께 스크롤한다 */
+      .edit-dock {
+        position: static;
+        max-height: none;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        box-shadow: none;
+        margin-top: 10px;
+        padding: 10px;
+      }
+      .dock-inner { max-width: none; }
+
+      /* 모달은 화면 가운데 시트로 */
+      .modal-backdrop { align-items: center; padding: 20px; }
+      .modal-sheet { border-radius: 18px; max-height: 88vh; }
+
+      /* 구매 · 설정 드로어 */
+      .drawer-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(15,23,42,0.42);
+        z-index: 70;
+        display: none;
+        justify-content: flex-end;
+      }
+      .drawer-backdrop.open { display: flex; }
+      .drawer {
+        width: min(440px, 94vw);
+        height: 100%;
+        background: var(--surface);
+        border-left: 1px solid var(--border);
+        box-shadow: -10px 0 30px rgba(15,23,42,0.18);
+        display: flex;
+        flex-direction: column;
+        animation: drawerIn 0.16s ease-out;
+      }
+      @keyframes drawerIn {
+        from { transform: translateX(18px); opacity: 0.55; }
+        to { transform: none; opacity: 1; }
+      }
+      .drawer-head {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--border);
+      }
+      .drawer-head strong { font-size: 15px; color: var(--primary); }
+      .drawer-close {
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+        border: 1px solid var(--border);
+        background: #f8fafc;
+        color: var(--primary);
+        font-size: 14px;
+        cursor: pointer;
+      }
+      .drawer-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px 16px 24px; }
+      .drawer-body .section-head { margin-bottom: 10px; }
+    }
+
+    /* 1024~1199px: 칼럼이 좀처럼 좁아 품목 카드를 사진·정보·수량 두 줄로 쌓는다 */
+    @media (min-width: 1024px) and (max-width: 1199px) {
+      .col .item-card {
+        display: grid;
+        grid-template-columns: 46px minmax(0, 1fr);
+        grid-template-rows: auto auto;
+        column-gap: 9px;
+        row-gap: 6px;
+      }
+      .col .item-thumb { grid-column: 1; grid-row: 1 / span 2; width: 46px; height: 46px; }
+      .col .item-info { grid-column: 2; grid-row: 1; }
+      .col .qty-ctrl { grid-column: 2; grid-row: 2; justify-content: flex-end; }
+    }
   </style>
 </head>
 <body>
@@ -1016,6 +1186,58 @@
   </header>
 
   <main id="appMain"></main>
+
+  <!-- 데스크탑(1024px 이상) 3분할 대시보드: 도면 · 전체 재고 · 입출고 기록 -->
+  <div id="deskDash" class="dash" aria-label="데스크탑 3분할 보기">
+    <section class="col col-map" data-col="map">
+      <div class="col-head">
+        <strong>🗺️ 도면</strong>
+        <span class="head-tools">
+          <button class="desk-btn" onclick="openDrawer('settings')" title="QR · Supabase 연결 설정">⚙️ 설정</button>
+        </span>
+      </div>
+      <div class="col-scroll" id="colMapBody" data-col-body="map"></div>
+    </section>
+
+    <section class="col col-all" data-col="all">
+      <div class="col-head">
+        <strong>📋 전체 재고</strong>
+        <span class="head-tools">
+          <button class="desk-btn" onclick="openDrawer('purchase')" title="구매 목록 열기">🛒 구매</button>
+        </span>
+      </div>
+      <div class="col-scroll" id="colAllBody" data-col-body="all"></div>
+    </section>
+
+    <section class="col col-logs" data-col="logs">
+      <div class="col-head">
+        <strong>🕒 입출고 기록</strong>
+      </div>
+      <div class="col-scroll" id="colLogsBody" data-col-body="logs"></div>
+    </section>
+  </div>
+
+  <!-- 데스크탑 전용: 구매 드로어 -->
+  <div id="purchaseDrawer" class="drawer-backdrop" onclick="if(event.target===this) closeDrawer()">
+    <aside class="drawer" role="dialog" aria-modal="true" aria-label="구매 목록">
+      <div class="drawer-head">
+        <strong>🛒 구매 목록</strong>
+        <button class="drawer-close" onclick="closeDrawer()" aria-label="닫기">✕</button>
+      </div>
+      <div class="drawer-body" id="purchaseDrawerBody"></div>
+    </aside>
+  </div>
+
+  <!-- 데스크탑 전용: 설정(QR · 연결) 드로어 -->
+  <div id="settingsDrawer" class="drawer-backdrop" onclick="if(event.target===this) closeDrawer()">
+    <aside class="drawer" role="dialog" aria-modal="true" aria-label="QR · 연결 설정">
+      <div class="drawer-head">
+        <strong>⚙️ 설정 · QR 연결</strong>
+        <button class="drawer-close" onclick="closeDrawer()" aria-label="닫기">✕</button>
+      </div>
+      <div class="drawer-body" id="settingsDrawerBody"></div>
+    </aside>
+  </div>
 
   <nav class="bottom-nav">
     <button class="nav-btn active" data-tab="map" onclick="switchTab('map')">
@@ -1163,6 +1385,14 @@
     // 삭제 버튼 아이콘 (이모지 대신 단순한 선 아이콘: 작은 화면에서도 선명하게 보임)
     const TRASH_SVG = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M9 6V4h6v2"/><path d="M6.5 6l.9 13.2a1 1 0 0 0 1 .8h7.2a1 1 0 0 0 1-.8L17.5 6"/><path d="M10 10.5v6M14 10.5v6"/></svg>';
     const KIND_NAMES = { zone: '자재 구역', room: '구조물', room107: '구조물', door: '출입구', shutter: '셔터' };
+
+    // 데스크탑 3분할 보기 기준 폭 (1024px 이상이면 데스크탑, 1023px 이하면 기존 모바일 5탭)
+    const DESKTOP_QUERY = '(min-width: 1024px)';
+    const deskMq = window.matchMedia ? window.matchMedia(DESKTOP_QUERY) : null;
+    function isDesktop() { return deskMq ? deskMq.matches : window.innerWidth >= 1024; }
+    // 데스크탑 전용 드로어 상태 ('' | 'purchase' | 'settings')
+    let openDrawerName = '';
+    let wasDesktop = isDesktop();
 
     // '_'로 시작하는 ID는 도면 저장·구매 목록용 예약 행이므로 실제 자재 구역이 아니다
     function isReservedZoneId(id) {
@@ -1438,11 +1668,62 @@
 
     function openZone(zoneId) {
       if (state.editMode) return;
+      // 구역을 고르면 검색어는 지우고 그 구역 재고를 보여 준다
+      if (state.search) {
+        state.search = '';
+        const si = document.getElementById('searchInput');
+        if (si) si.value = '';
+        const sc = document.getElementById('searchClear');
+        if (sc) sc.style.display = 'none';
+      }
       state.selectedZone = zoneId;
+      if (isDesktop()) {
+        render();
+        return;
+      }
       state.tab = 'zone';
       syncNav();
       persistTab();
       render();
+    }
+
+    // 데스크탑에서 구역 선택을 해제하고 전체 재고 칼럼으로 돌아간다
+    function clearZoneFilter() {
+      state.selectedZone = null;
+      if (isDesktop()) {
+        render();
+        return;
+      }
+      state.tab = 'map';
+      syncNav();
+      persistTab();
+      render();
+    }
+
+    /* ---------- 데스크탑 전용 드로어 (구매 · 설정) ---------- */
+
+    function openDrawer(name) {
+      if (!isDesktop()) return;
+      const backdrop = document.getElementById(name === 'purchase' ? 'purchaseDrawer' : 'settingsDrawer');
+      const body = document.getElementById(name === 'purchase' ? 'purchaseDrawerBody' : 'settingsDrawerBody');
+      if (!backdrop || !body) return;
+      if (openDrawerName && openDrawerName !== name) closeDrawer();
+      openDrawerName = name;
+      body.innerHTML = name === 'purchase' ? renderPurchase(true) : renderSettingsView();
+      backdrop.classList.add('open');
+      if (name === 'purchase') refreshPurchase();
+    }
+
+    function closeDrawer() {
+      openDrawerName = '';
+      ['purchaseDrawer', 'settingsDrawer'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.remove('open');
+      });
+      ['purchaseDrawerBody', 'settingsDrawerBody'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = '';
+      });
     }
 
     function onSearch(v) {
@@ -1978,6 +2259,8 @@
 
     let fitTimer = null;
     window.addEventListener('resize', () => {
+      // 1024px 경계를 넘으면 모바일 5탭 ↔ 데스크탑 3분할 보기를 바꾼다
+      handleViewportChange();
       clearTimeout(fitTimer);
       fitTimer = setTimeout(fitAllLabels, 120);
     });
@@ -2012,6 +2295,7 @@
       if (editing) cls.push('editable');
       if (editing && state.selId === b.id) cls.push('sel');
       if (!editing && b.zone) cls.push('tappable');
+      if (!editing && b.zone && state.selectedZone === b.zone) cls.push('picked');
 
       const cnt = b.zone ? state.items.filter(i => i.zone_id === b.zone).length : null;
       const showCnt = cnt !== null && !(b.dir === 'v' && b.w < 2);
@@ -2118,25 +2402,134 @@
       `;
     }
 
+    /* ---------- 화면 조각(뷰) : 모바일과 데스크탑 3분할이 같은 함수를 함께 쓴다 ---------- */
+
+    // 검색 결과 (모바일 전체 화면 / 데스크탑 2칼럼)
+    function renderSearchView() {
+      const q = state.search.toLowerCase();
+      const found = state.items.filter(i =>
+        i.name.toLowerCase().includes(q) ||
+        (i.spec || '').toLowerCase().includes(q) ||
+        zoneName(i.zone_id).toLowerCase().includes(q)
+      );
+      return `
+        <div class="section-head">
+          <strong>검색 결과 (${found.length}건)</strong>
+          <button class="add-btn" onclick="openAddModal()">+ 자재 추가</button>
+        </div>
+        ${found.length ? found.map(i => renderItemCard(i, true)).join('') : '<div class="empty-box">일치하는 자재가 없어요.</div>'}
+      `;
+    }
+
+    // 전체 재고 목록 (desk=true 이면 2칼럼 안: 칼럼 헤더에 제목이 있으므로 건수만)
+    function renderAllView(desk) {
+      const head = desk
+        ? `<div class="section-head">
+             <span class="col-count">전체 ${state.items.length}종</span>
+             <button class="add-btn" onclick="openAddModal()">+ 자재 추가</button>
+           </div>`
+        : `<div class="section-head">
+             <strong>전체 재고 (${state.items.length}종)</strong>
+             <button class="add-btn" onclick="openAddModal()">+ 자재 추가</button>
+           </div>`;
+      return `
+        ${head}
+        ${state.items.length ? state.items.map(i => renderItemCard(i, true)).join('') : '<div class="empty-box">등록된 자재가 없어요.</div>'}
+      `;
+    }
+
+    // 한 구역의 자재 목록 (모바일 zone 탭 / 데스크탑 2칼럼의 구역 필터)
+    function renderZoneView(zid, desk) {
+      const list = state.items.filter(i => i.zone_id === zid);
+      const back = desk
+        ? `<button class="back-btn" onclick="clearZoneFilter()">← 전체</button>`
+        : `<button class="back-btn" onclick="switchTab('map')">← 도면</button>`;
+      return `
+        <div class="section-head">
+          ${back}
+          <strong>${zoneName(zid)} (${list.length})</strong>
+          <button class="add-btn" onclick="openAddModal('${zid}')">+ 추가</button>
+        </div>
+        ${list.length ? list.map(i => renderItemCard(i, false)).join('') : '<div class="empty-box">등록된 자재가 없어요.<br/>오른쪽 위 <b>+ 추가</b>로 넣어 보세요.</div>'}
+      `;
+    }
+
+    // 입출고 기록 (최근 LOG_PAGE_LIMIT 건만 보여 준다)
+    function renderLogsView(desk) {
+      const shown = state.logs.slice(0, LOG_PAGE_LIMIT);
+      const moreHidden = state.logs.length > shown.length;
+      const head = desk
+        ? `<div class="section-head">
+             <span class="col-count">${shown.length ? `최근 ${shown.length}건` : '기록 없음'}</span>
+             ${state.logs.length ? `<button class="clear-logs-btn" onclick="clearAllLogs()">${TRASH_SVG} 전체 비우기</button>` : ''}
+           </div>`
+        : `<div class="section-head">
+             <strong>입출고 기록${shown.length ? ` · 최근 ${shown.length}건` : ''}</strong>
+             ${state.logs.length ? `<button class="clear-logs-btn" onclick="clearAllLogs()">${TRASH_SVG} 전체 비우기</button>` : ''}
+           </div>`;
+      return `
+        ${head}
+        <div class="log-note">기록을 삭제해도 <b>현재 자재 재고 수량은 바뀌지 않고</b> 입출고 기록만 지워집니다.</div>
+        ${shown.length ? shown.map((l, i) => `
+          <div class="log-row">
+            <div class="log-main">
+              <strong>[${zoneName(l.zone_id)}] ${escapeHtml(l.item_name)}</strong>
+              <div class="item-updated">${fmtTime(l.created_at)}</div>
+            </div>
+            <div class="log-right">
+              <span class="log-delta ${l.delta >= 0 ? 'plus' : 'minus'}">
+                ${l.delta > 0 ? '+' + l.delta : l.delta}
+              </span>
+              <div class="item-updated">잔여 ${l.after_qty}</div>
+            </div>
+            <button class="log-del" onclick="deleteLog(${i})" aria-label="이 기록 삭제" title="이 기록 삭제">${TRASH_SVG}</button>
+          </div>
+        `).join('') : '<div class="empty-box">아직 수량 변경 기록이 없어요.</div>'}
+        ${moreHidden ? `<div class="log-more">전체 ${state.logs.length}건 중 최근 ${LOG_PAGE_LIMIT}건만 표시합니다.<br/>더 오래된 기록까지 모두 지우려면 [전체 비우기]를 눌러 주세요.</div>` : ''}
+      `;
+    }
+
+    // 설정 · QR 연결 (모바일 settings 탭 / 데스크탑 ⚙️ 설정 드로어)
+    function renderSettingsView() {
+      const base = location.href.split('?')[0];
+      return `
+        <div class="map-card" style="margin-bottom:12px">
+          <div style="font-weight:700; margin-bottom:8px">🔗 Supabase 실시간 DB 연결</div>
+          <div class="field"><label>Project URL</label><input id="cfgUrl" value="${state.sbUrl}" placeholder="https://xxxx.supabase.co" /></div>
+          <div class="field"><label>Anon Key</label><input id="cfgKey" value="${state.sbKey}" placeholder="eyJ..." /></div>
+          <button class="btn-full" onclick="saveConfig()">연결 저장</button>
+        </div>
+        <div class="map-card">
+          <div style="font-weight:700; margin-bottom:8px">📱 구역별 QR 바로가기 주소</div>
+          <div style="font-size:12px; color:var(--muted); margin-bottom:8px">아래 주소를 QR로 만들면 스캔 즉시 해당 구역이 열립니다.</div>
+          ${activeZones().map(z => `
+            <div style="font-size:12px; padding:6px 0; border-bottom:1px solid #f1f5f9">
+              <strong>${z.name}</strong><br/>
+              <code style="color:var(--accent); word-break:break-all">${base}?zone=${z.id}</code>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    /* ---------- 렌더링 진입점 : 화면 폭에 따라 모바일 5탭 / 데스크탑 3분할 ---------- */
+
     function render() {
-      const main = document.getElementById('appMain');
       updateBadge();
+      if (isDesktop()) renderDesktop();
+      else renderMobile();
+    }
+
+    // 모바일(1023px 이하): 기존 5탭과 하단 내비게이션 그대로
+    function renderMobile() {
+      const main = document.getElementById('appMain');
+      if (!main) return;
+      // 숨겨 둔 데스크탑 칼럼은 비워 둔다 (같은 DOM ID가 두 곳에 생기지 않게)
+      clearDeskColumns();
 
       // 검색 중이면 검색 결과 우선 표시 (편집 중엔 검색 비활성)
       if (state.search && !state.editMode) {
-        const q = state.search.toLowerCase();
-        const found = state.items.filter(i =>
-          i.name.toLowerCase().includes(q) ||
-          (i.spec || '').toLowerCase().includes(q) ||
-          zoneName(i.zone_id).toLowerCase().includes(q)
-        );
-        main.innerHTML = `
-          <div class="section-head">
-            <strong>검색 결과 (${found.length}건)</strong>
-            <button class="add-btn" onclick="openAddModal()">+ 자재 추가</button>
-          </div>
-          ${found.length ? found.map(i => renderItemCard(i, true)).join('') : '<div class="empty-box">일치하는 자재가 없어요.</div>'}
-        `;
+        main.innerHTML = renderSearchView();
         return;
       }
 
@@ -2144,73 +2537,66 @@
         main.innerHTML = renderMap() + (state.editMode ? renderDock() : '');
         requestAnimationFrame(fitAllLabels);
       } else if (state.tab === 'zone') {
-        const zid = state.selectedZone;
-        const list = state.items.filter(i => i.zone_id === zid);
-        main.innerHTML = `
-          <div class="section-head">
-            <button class="back-btn" onclick="switchTab('map')">← 도면</button>
-            <strong>${zoneName(zid)} (${list.length})</strong>
-            <button class="add-btn" onclick="openAddModal('${zid}')">+ 추가</button>
-          </div>
-          ${list.length ? list.map(i => renderItemCard(i, false)).join('') : '<div class="empty-box">등록된 자재가 없어요.<br/>오른쪽 위 <b>+ 추가</b>로 넣어 보세요.</div>'}
-        `;
+        main.innerHTML = renderZoneView(state.selectedZone, false);
       } else if (state.tab === 'all') {
-        main.innerHTML = `
-          <div class="section-head">
-            <strong>전체 재고 (${state.items.length}종)</strong>
-            <button class="add-btn" onclick="openAddModal()">+ 자재 추가</button>
-          </div>
-          ${state.items.length ? state.items.map(i => renderItemCard(i, true)).join('') : '<div class="empty-box">등록된 자재가 없어요.</div>'}
-        `;
+        main.innerHTML = renderAllView(false);
       } else if (state.tab === 'logs') {
-        const shown = state.logs.slice(0, LOG_PAGE_LIMIT);
-        const moreHidden = state.logs.length > shown.length;
-        main.innerHTML = `
-          <div class="section-head">
-            <strong>입출고 기록${shown.length ? ` · 최근 ${shown.length}건` : ''}</strong>
-            ${state.logs.length ? `<button class="clear-logs-btn" onclick="clearAllLogs()">${TRASH_SVG} 전체 비우기</button>` : ''}
-          </div>
-          <div class="log-note">기록을 삭제해도 <b>현재 자재 재고 수량은 바뀌지 않고</b> 입출고 기록만 지워집니다.</div>
-          ${shown.length ? shown.map((l, i) => `
-            <div class="log-row">
-              <div class="log-main">
-                <strong>[${zoneName(l.zone_id)}] ${escapeHtml(l.item_name)}</strong>
-                <div class="item-updated">${fmtTime(l.created_at)}</div>
-              </div>
-              <div class="log-right">
-                <span class="log-delta ${l.delta >= 0 ? 'plus' : 'minus'}">
-                  ${l.delta > 0 ? '+' + l.delta : l.delta}
-                </span>
-                <div class="item-updated">잔여 ${l.after_qty}</div>
-              </div>
-              <button class="log-del" onclick="deleteLog(${i})" aria-label="이 기록 삭제" title="이 기록 삭제">${TRASH_SVG}</button>
-            </div>
-          `).join('') : '<div class="empty-box">아직 수량 변경 기록이 없어요.</div>'}
-          ${moreHidden ? `<div class="log-more">전체 ${state.logs.length}건 중 최근 ${LOG_PAGE_LIMIT}건만 표시합니다.<br/>더 오래된 기록까지 모두 지우려면 [전체 비우기]를 눌러 주세요.</div>` : ''}
-        `;
+        main.innerHTML = renderLogsView(false);
       } else if (state.tab === 'purchase') {
-        main.innerHTML = renderPurchase();
+        main.innerHTML = renderPurchase(false);
       } else if (state.tab === 'settings') {
-        const base = location.href.split('?')[0];
-        main.innerHTML = `
-          <div class="map-card" style="margin-bottom:12px">
-            <div style="font-weight:700; margin-bottom:8px">🔗 Supabase 실시간 DB 연결</div>
-            <div class="field"><label>Project URL</label><input id="cfgUrl" value="${state.sbUrl}" placeholder="https://xxxx.supabase.co" /></div>
-            <div class="field"><label>Anon Key</label><input id="cfgKey" value="${state.sbKey}" placeholder="eyJ..." /></div>
-            <button class="btn-full" onclick="saveConfig()">연결 저장</button>
-          </div>
-          <div class="map-card">
-            <div style="font-weight:700; margin-bottom:8px">📱 구역별 QR 바로가기 주소</div>
-            <div style="font-size:12px; color:var(--muted); margin-bottom:8px">아래 주소를 QR로 만들면 스캔 즉시 해당 구역이 열립니다.</div>
-            ${activeZones().map(z => `
-              <div style="font-size:12px; padding:6px 0; border-bottom:1px solid #f1f5f9">
-                <strong>${z.name}</strong><br/>
-                <code style="color:var(--accent); word-break:break-all">${base}?zone=${z.id}</code>
-              </div>
-            `).join('')}
-          </div>
-        `;
+        main.innerHTML = renderSettingsView();
       }
+    }
+
+    // 데스크탑(1024px 이상): 도면 · 전체 재고 · 입출고 기록을 한 화면에 3분할로
+    function renderDesktop() {
+      const main = document.getElementById('appMain');
+      if (main) main.innerHTML = '';
+      const mapBody = document.getElementById('colMapBody');
+      const allBody = document.getElementById('colAllBody');
+      const logsBody = document.getElementById('colLogsBody');
+      if (!mapBody || !allBody || !logsBody) return;
+
+      // 1칼럼: 도면 (+ 편집 중이면 편집 도크)
+      mapBody.innerHTML = renderMap() + (state.editMode ? renderDock() : '');
+      // 2칼럼: 전체 재고 (검색 중이면 검색 결과, 구역을 고르면 그 구역 목록)
+      allBody.innerHTML = state.search
+        ? renderSearchView()
+        : (state.selectedZone ? renderZoneView(state.selectedZone, true) : renderAllView(true));
+      // 3칼럼: 입출고 기록
+      logsBody.innerHTML = renderLogsView(true);
+
+      // 열려 있는 드로어도 같은 데이터로 다시 그린다 (구매 체크가 바로 반영되도록)
+      if (openDrawerName === 'purchase') {
+        const pb = document.getElementById('purchaseDrawerBody');
+        if (pb) pb.innerHTML = renderPurchase(true);
+      }
+
+      requestAnimationFrame(fitAllLabels);
+    }
+
+    // 데스크탑 칼럼 내용 비우기 (모바일로 넘어갈 때)
+    function clearDeskColumns() {
+      ['colMapBody', 'colAllBody', 'colLogsBody'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = '';
+      });
+    }
+
+    // 창 폭이 1024px 경계를 넘나들 때 보기 방식을 바꾼다 (데스크탑 전용 드로어는 자동으로 닫힌다)
+    function handleViewportChange() {
+      const desk = isDesktop();
+      if (desk === wasDesktop) return;
+      wasDesktop = desk;
+      if (!desk) closeDrawer();
+      syncNav();
+      render();
+    }
+
+    if (deskMq) {
+      if (deskMq.addEventListener) deskMq.addEventListener('change', handleViewportChange);
+      else if (deskMq.addListener) deskMq.addListener(handleViewportChange);
     }
 
     function saveConfig() {
@@ -2448,7 +2834,8 @@
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
       if (confirmResolve) { resolveConfirm(false); return; }
-      if (qtyModalState) closeQtyModal();
+      if (qtyModalState) { closeQtyModal(); return; }
+      if (openDrawerName) closeDrawer();
     });
 
     /* ---------- 입출고 기록 삭제 ---------- */
@@ -2714,17 +3101,22 @@
       `;
     }
 
-    function renderPurchase() {
+    function renderPurchase(desk) {
       const list = state.purchase || [];
       const todo = list.filter(p => !p.done);
       const done = list.filter(p => p.done).sort((a, b) => String(b.done_at || '').localeCompare(String(a.done_at || '')));
       const d = state.buyDraft || { name: '', spec: '', qty: '' };
       const open = state.buyDoneOpen;
+      const head = desk
+        ? `<div class="section-head">
+             <span class="col-count">구매예정 ${todo.length} · 완료 ${done.length}</span>
+           </div>`
+        : `<div class="section-head">
+             <strong>🛒 구매 목록</strong>
+             <span class="buy-sum">예정 ${todo.length} · 완료 ${done.length}</span>
+           </div>`;
       return `
-        <div class="section-head">
-          <strong>🛒 구매 목록</strong>
-          <span class="buy-sum">예정 ${todo.length} · 완료 ${done.length}</span>
-        </div>
+        ${head}
         <div class="buy-add">
           <div class="buy-add-row">
             <input class="bi-name" type="text" value="${escapeHtml(d.name)}" placeholder="품명 *"
