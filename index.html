@@ -807,6 +807,7 @@
       align-items: baseline;
       justify-content: center;
       gap: 1px;
+      width: 100%;
     }
     .qty-readout .qty-input-sign,
     .qty-readout .qty-input-unit {
@@ -823,9 +824,9 @@
       margin-left: 2px;
     }
     .qty-readout input.qty-input {
-      width: 4.6em;
-      max-width: calc(100% - 34px);
-      min-width: 1.6em;
+      flex: 1 1 auto;
+      width: auto;
+      min-width: 2em;
       margin: 0;
       padding: 1px 4px 2px;
       border: none;
