@@ -1170,6 +1170,14 @@
       return Math.max(lo, Math.min(hi, n));
     }
 
+    // 단위의 받침 유무에 따라 조사를 고른다 (예: 1개를, 2벌을)
+    function josa(word, withSyllable, withoutSyllable) {
+      const s = String(word || '');
+      const ch = s.charCodeAt(s.length - 1);
+      if (ch >= 0xAC00 && ch <= 0xD7A3) return ((ch - 0xAC00) % 28) > 0 ? withSyllable : withoutSyllable;
+      return withoutSyllable;
+    }
+
     // DB에서 읽은 JSON(문자열 또는 배열)을 안전하게 도면 블록 배열로 정리
     function normalizeLayout(raw) {
       let arr = raw;
@@ -1521,9 +1529,10 @@
           ? (item.quantity <= 0 ? '재고가 0이라 뺄 수량이 없어요.' : '슬라이더나 −/+ 버튼으로 차감할 수량을 정해 주세요.')
           : '슬라이더나 −/+ 버튼으로 입고할 수량을 정해 주세요.';
       } else {
+        const eul = josa(unit, '을', '를');
         hint = isOut
-          ? `한 번에 ${amt}${unit}를 차감하고 입출고 기록에 -${amt}로 남겨요.`
-          : `한 번에 ${amt}${unit}를 입고하고 입출고 기록에 +${amt}로 남겨요.`;
+          ? `한 번에 ${amt}${unit}${eul} 차감하고 입출고 기록에 -${amt}로 남겨요.`
+          : `한 번에 ${amt}${unit}${eul} 입고하고 입출고 기록에 +${amt}로 남겨요.`;
       }
       document.getElementById('qtyHint').textContent = hint;
     }
@@ -1569,9 +1578,10 @@
       const ok = await changeQty(id, delta);
       if (!ok) return;
       const after = item.quantity;
+      const eul = josa(unit, '을', '를');
       toast(isOut
-        ? `${name} ${amt}${unit}를 차감했어요. (남은 재고 ${after}${unit})`
-        : `${name} ${amt}${unit}를 입고했어요. (재고 ${after}${unit})`);
+        ? `${name} ${amt}${unit}${eul} 차감했어요. (남은 재고 ${after}${unit})`
+        : `${name} ${amt}${unit}${eul} 입고했어요. (재고 ${after}${unit})`);
     }
 
     /* ---------- 도면 편집 ---------- */
