@@ -1093,6 +1093,7 @@
       .col .item-del { width: 34px; height: 34px; }
       .col .qty-val { min-width: 26px; }
       .col .empty-box { padding: 26px 12px; }
+      .col-loading { padding: 46px 12px; text-align: center; color: var(--muted); font-size: 13px; }
 
       /* 도면 편집 도크는 칼럼 안에 두고 칼럼과 함께 스크롤한다 */
       .edit-dock {
@@ -1435,6 +1436,9 @@
       { zone_id: 'EXT', name: '분말소화기 3.3kg', spec: '점검 완료분', quantity: 9, unit: '대', photo_url: '', updated_at: new Date().toISOString() }
     ];
 
+    // 첫 데이터(실시간 DB 또는 로컬)를 다 읽었는지 — 데스크탑 칼럼은 읽기 전에 "불러오는 중"을 보여 준다
+    let dataReady = false;
+
     let state = {
       tab: 'map',
       selectedZone: null,
@@ -1567,6 +1571,7 @@
         state.purchase = normalizePurchase(localStorage.getItem('wh_purchase'));
       }
       if (state.editMode) state.editLayout = normalizeLayout(state.editLayout);
+      dataReady = true;
       render();
     }
 
@@ -2558,6 +2563,15 @@
       const logsBody = document.getElementById('colLogsBody');
       if (!mapBody || !allBody || !logsBody) return;
 
+      // 첫 데이터를 읽기 전에는 세 칼럼에 불러오는 중 안내를 보여 준다
+      if (!dataReady) {
+        const loading = '<div class="col-loading">불러오는 중…</div>';
+        mapBody.innerHTML = loading;
+        allBody.innerHTML = loading;
+        logsBody.innerHTML = loading;
+        return;
+      }
+
       // 1칼럼: 도면 (+ 편집 중이면 편집 도크)
       mapBody.innerHTML = renderMap() + (state.editMode ? renderDock() : '');
       // 2칼럼: 전체 재고 (검색 중이면 검색 결과, 구역을 고르면 그 구역 목록)
@@ -3155,6 +3169,8 @@
     }
     syncNav();
     persistTab();
+    // 데스크탑은 데이터를 기다리는 동안 칼럼에 불러오는 중 안내를 보여 준다
+    if (isDesktop()) render();
     loadData();
   </script>
 </body>

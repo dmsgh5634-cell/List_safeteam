@@ -178,6 +178,16 @@ def main():
         c.eq(dup_ids(page), [], 'DOM ID 중복 없음 (데스크탑)')
         page.screenshot(path=f'{OUT}/01-desktop-1440.png')
 
+        print('\n[1-2] 첫 데이터를 읽기 전에는 칼럼에 불러오는 중 안내')
+        loading = page.evaluate("""() => {
+          dataReady = false; render();
+          const txt = ['colMapBody','colAllBody','colLogsBody'].map(id => document.getElementById(id).innerText.trim());
+          dataReady = true; render();
+          return txt;
+        }""")
+        c.eq(loading, ['불러오는 중…'] * 3, '데이터 로드 전 세 칼럼에 불러오는 중 안내')
+        c.eq(page.eval_on_selector_all('#colAllBody .item-card', 'els => els.length'), 30, '데이터 로드 후 다시 정상 렌더')
+
         print('\n[2] 칼럼 독립 스크롤 + 재렌더 시 스크롤 위치 보존')
         page.eval_on_selector('#colAllBody', 'el => el.scrollTop = 260')
         page.eval_on_selector('#colLogsBody', 'el => el.scrollTop = 60')
