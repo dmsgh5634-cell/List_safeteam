@@ -1022,8 +1022,19 @@
         padding-bottom: 0;
       }
       body.editing { padding-bottom: 0; }
-      /* 데스크탑에서는 제목·연결배지와 검색창을 한 줄에 둔다 */
-      header { position: static; flex: 0 0 auto; display: flex; align-items: center; gap: 18px; padding: 10px 16px; }
+      /* 데스크탑에서는 제목·연결배지와 검색창을 한 줄에 둔다.
+         헤더 배경은 화면 전체 폭으로 두고, 안쪽 내용만 3분할 본문(#deskDash)과
+         같은 폭(1560px)·좌우 패딩(14px)으로 중앙 정렬해 좌우 라인을 맞춘다. */
+      header { position: static; flex: 0 0 auto; padding: 0; }
+      header .header-inner {
+        width: 100%;
+        max-width: 1560px;
+        margin: 0 auto;
+        padding: 10px 14px;
+        display: flex;
+        align-items: center;
+        gap: 18px;
+      }
       header .header-top { flex: 0 0 auto; margin-bottom: 0; gap: 10px; justify-content: flex-start; }
       header .search-bar { flex: 1 1 auto; max-width: 680px; margin: 0 0 0 auto; height: 36px; }
       nav.bottom-nav { display: none; }
@@ -1176,13 +1187,15 @@
 </head>
 <body>
   <header>
-    <div class="header-top">
-      <div class="header-title">📦 자재창고 리스트 · A~G</div>
-      <div id="modeBadge" class="mode-badge">로컬 체험</div>
-    </div>
-    <div class="search-bar">
-      <input id="searchInput" type="search" placeholder="품명, 규격, 구역 검색..." oninput="onSearch(this.value)" />
-      <button id="searchClear" class="search-clear" style="display:none" onclick="clearSearch()">✕</button>
+    <div class="header-inner">
+      <div class="header-top">
+        <div class="header-title">📦 자재창고 리스트 · A~G</div>
+        <div id="modeBadge" class="mode-badge">로컬 체험</div>
+      </div>
+      <div class="search-bar">
+        <input id="searchInput" type="search" placeholder="품명, 규격, 구역 검색..." oninput="onSearch(this.value)" />
+        <button id="searchClear" class="search-clear" style="display:none" onclick="clearSearch()">✕</button>
+      </div>
     </div>
   </header>
 
