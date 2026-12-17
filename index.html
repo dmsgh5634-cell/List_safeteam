@@ -1173,7 +1173,7 @@
         if (!lbl) return;
         const kind = el.dataset.kind || 'room';
         const base = kind === 'room107' ? 15 : (kind === 'zone' ? 12 : (kind === 'door' ? 10.5 : 11));
-        const overflows = () => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+        const overflows = () => lbl.scrollWidth > el.clientWidth - 6 + 0.5 || lbl.scrollHeight > el.clientHeight - 6 + 0.5;
         let size = base;
         let guard = 0;
         // 1) 한 줄 유지: 글자를 조금씩 줄여 본다 ("▶ G구역"은 한 줄로)
