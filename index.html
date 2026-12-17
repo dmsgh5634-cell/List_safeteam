@@ -603,6 +603,7 @@
       padding: 0;
     }
     .log-del:active { background: #fee2e2; }
+    .log-del svg { display: block; }
     .log-note {
       font-size: 12px;
       line-height: 1.45;
@@ -624,7 +625,11 @@
       font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
     }
+    .clear-logs-btn svg { display: block; }
     .clear-logs-btn:active { background: #fee2e2; }
     .log-more {
       font-size: 11.5px;
@@ -804,6 +809,8 @@
     const GRID_ROWS = 16;
     const GRID_COLS = 12;
     const LOG_PAGE_LIMIT = 50; // 입출고 기록은 최근 50건만 불러와 보여 준다
+    // 삭제 버튼 아이콘 (이모지 대신 단순한 선 아이콘: 작은 화면에서도 선명하게 보임)
+    const TRASH_SVG = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M9 6V4h6v2"/><path d="M6.5 6l.9 13.2a1 1 0 0 0 1 .8h7.2a1 1 0 0 0 1-.8L17.5 6"/><path d="M10 10.5v6M14 10.5v6"/></svg>';
     const KIND_NAMES = { zone: '자재 구역', room: '구조물', room107: '구조물', door: '출입구', shutter: '셔터' };
 
     // 실제 자재 구역 목록 (도면 저장용 예약 행은 항상 제외)
@@ -1498,7 +1505,7 @@
         main.innerHTML = `
           <div class="section-head">
             <strong>입출고 기록${shown.length ? ` · 최근 ${shown.length}건` : ''}</strong>
-            ${state.logs.length ? `<button class="clear-logs-btn" onclick="clearAllLogs()">🗑 전체 비우기</button>` : ''}
+            ${state.logs.length ? `<button class="clear-logs-btn" onclick="clearAllLogs()">${TRASH_SVG} 전체 비우기</button>` : ''}
           </div>
           <div class="log-note">기록을 삭제해도 <b>현재 자재 재고 수량은 바뀌지 않고</b> 입출고 기록만 지워집니다.</div>
           ${shown.length ? shown.map((l, i) => `
@@ -1513,7 +1520,7 @@
                 </span>
                 <div class="item-updated">잔여 ${l.after_qty}</div>
               </div>
-              <button class="log-del" onclick="deleteLog(${i})" aria-label="이 기록 삭제" title="이 기록 삭제">🗑</button>
+              <button class="log-del" onclick="deleteLog(${i})" aria-label="이 기록 삭제" title="이 기록 삭제">${TRASH_SVG}</button>
             </div>
           `).join('') : '<div class="empty-box">아직 수량 변경 기록이 없어요.</div>'}
           ${moreHidden ? `<div class="log-more">전체 ${state.logs.length}건 중 최근 ${LOG_PAGE_LIMIT}건만 표시합니다.<br/>더 오래된 기록까지 모두 지우려면 [전체 비우기]를 눌러 주세요.</div>` : ''}
