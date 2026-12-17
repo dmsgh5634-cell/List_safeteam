@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>자재창고 관리 · A~G</title>
+  <style>
+    :root {
+      --bg: #f3f5f8;
+      --surface: #ffffff;
+      --primary: #1a2d4d;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --gold: #a67c37;
+      --gold-soft: #fef9ee;
+      --border: #dce2ec;
+      --text: #111827;
+      --muted: #6b7280;
+      --danger: #dc2626;
+      --success: #059669;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 76px;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: var(--primary);
+      color: #fff;
+      padding: 12px 14px 10px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+    }
+    .header-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .header-title {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+    }
+    .mode-badge {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.16);
+      color: #e5e7eb;
+      white-space: nowrap;
+    }
+    .mode-badge.live { background: #10b981; color: #fff; font-weight: 600; }
+    .search-bar {
+      display: flex;
+      align-items: center;
+      background: #fff;
+      border-radius: 10px;
+      padding: 0 10px;
+      height: 38px;
+    }
+    .search-bar input {
+      border: none;
+      outline: none;
+      width: 100%;
+      font-size: 14px;
+      color: var(--text);
+      background: transparent;
+    }
+    .search-clear {
+      border: none;
+      background: none;
+      color: var(--muted);
+      font-size: 16px;
+      padding: 4px;
+      cursor: pointer;
+    }
+
+    main {
+      max-width: 520px;
+      margin: 0 auto;
+      padding: 12px;
+    }
+
+    /* 세로형 도면 대시보드 (원본 가로 도면 90도 시계방향 회전) */
+    .map-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+    }
+    .map-hint {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .floor-grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      grid-template-rows: repeat(16, 28px);
+      gap: 5px;
+      background: #e9edf3;
+      padding: 8px;
+      border-radius: 12px;
+      border: 1.5px solid #cbd5e1;
+      position: relative;
+    }
+    .zone-box {
+      background: #fff;
+      border: 1.5px dashed #64748b;
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 4px;
+      text-align: center;
+      cursor: pointer;
+      transition: transform 0.1s, border-color 0.15s, background 0.15s;
+      position: relative;
+      user-select: none;
+    }
+    .zone-box:active { transform: scale(0.97); }
+    .zone-box.clickable {
+      border-style: solid;
+      border-color: #93c5fd;
+      background: #f8fbff;
+    }
+    .zone-box.clickable:hover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .zone-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--primary);
+      line-height: 1.15;
+    }
+    .zone-count {
+      margin-top: 3px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent);
+      background: #dbeafe;
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+    .zone-count.empty { color: #64748b; background: #e2e8f0; }
+
+    .room-fixed {
+      background: #f1f5f9;
+      border: 1.5px dashed #94a3b8;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 600;
+      color: #475569;
+      text-align: center;
+      padding: 2px;
+    }
+    .room-107 {
+      background: #b07d3c;
+      border: 1.5px solid #8a5e28;
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .door-tag {
+      background: #475569;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 600;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      letter-spacing: -0.3px;
+    }
+    .shutter-tag {
+      background: #cbd5e1;
+      color: #334155;
+      font-size: 10px;
+      font-weight: 700;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* 구역 헤더 & 리스트 */
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      gap: 8px;
+    }
+    .back-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: 10px;
+      padding: 7px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--primary);
+    }
+    .add-btn {
+      border: none;
+      background: var(--accent);
+      color: #fff;
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .item-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px;
+      margin-bottom: 10px;
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item-thumb {
+      width: 64px;
+      height: 64px;
+      border-radius: 10px;
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      object-fit: cover;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #94a3b8;
+      font-size: 22px;
+      cursor: pointer;
+    }
+    .item-info {
+      flex: 1;
+      min-width: 0;
+    }
+    .item-name {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 2px;
+      word-break: keep-all;
+    }
+    .item-meta {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .item-updated {
+      font-size: 11px;
+      color: #64748b;
+    }
+    .qty-ctrl {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .qty-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--primary);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .qty-btn:active { background: #e2e8f0; }
+    .qty-val {
+      min-width: 38px;
+      text-align: center;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .qty-val.zero { color: var(--danger); }
+
+    /* 하단 탭바 */
+    nav.bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 64px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      z-index: 40;
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .nav-btn {
+      flex: 1;
+      height: 100%;
+      border: none;
+      background: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .nav-btn.active { color: var(--accent); }
+    .nav-icon { font-size: 18px; }
+
+    /* 모달 */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 60;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-sheet {
+      background: var(--surface);
+      width: 100%;
+      max-width: 520px;
+      border-radius: 18px 18px 0 0;
+      padding: 18px 16px 24px;
+      max-height: 88vh;
+      overflow-y: auto;
+    }
+    .modal-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin: 0 0 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .field { margin-bottom: 12px; }
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .field input, .field select {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 14px;
+      background: #fff;
+    }
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .btn-full {
+      width: 100%;
+      padding: 12px;
+      border-radius: 12px;
+      border: none;
+      background: var(--accent);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 6px;
+    }
+    .btn-danger {
+      background: #fee2e2;
+      color: var(--danger);
+      margin-top: 8px;
+    }
+    .log-row {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .empty-box {
+      text-align: center;
+      padding: 36px 16px;
+      color: var(--muted);
+      font-size: 14px;
+      background: var(--surface);
+      border-radius: var(--radius);
+      border: 1px dashed var(--border);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-top">
+      <div class="header-title">📦 자재창고 리스트 · A~G</div>
+      <div id="modeBadge" class="mode-badge">로컬 체험</div>
+    </div>
+    <div class="search-bar">
+      <input id="searchInput" type="search" placeholder="품명, 규격, 구역 검색..." oninput="onSearch(this.value)" />
+      <button id="searchClear" class="search-clear" style="display:none" onclick="clearSearch()">✕</button>
+    </div>
+  </header>
+
+  <main id="appMain"></main>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-tab="map" onclick="switchTab('map')">
+      <span class="nav-icon">🗺️</span><span>도면</span>
+    </button>
+    <button class="nav-btn" data-tab="all" onclick="switchTab('all')">
+      <span class="nav-icon">📋</span><span>전체 재고</span>
+    </button>
+    <button class="nav-btn" data-tab="logs" onclick="switchTab('logs')">
+      <span class="nav-icon">🕒</span><span>입출고 기록</span>
+    </button>
+    <button class="nav-btn" data-tab="settings" onclick="switchTab('settings')">
+      <span class="nav-icon">⚙️</span><span>QR · 연결</span>
+    </button>
+  </nav>
+
+  <!-- 품목 추가/수정 모달 -->
+  <div id="itemModal" class="modal-backdrop" onclick="if(event.target===this) closeModal()">
+    <div class="modal-sheet">
+      <div class="modal-title">
+        <span id="modalTitle">자재 추가</span>
+        <button class="search-clear" onclick="closeModal()">✕</button>
+      </div>
+      <input type="hidden" id="editId" />
+      <div class="field">
+        <label>구역</label>
+        <select id="editZone"></select>
+      </div>
+      <div class="field">
+        <label>품명 *</label>
+        <input id="editName" type="text" placeholder="예: 소방호스 65mm, 방화장갑" />
+      </div>
+      <div class="field">
+        <label>규격 / 메모</label>
+        <input id="editSpec" type="text" placeholder="예: 15m / 선반 2단" />
+      </div>
+      <div class="row-2">
+        <div class="field">
+          <label>수량</label>
+          <input id="editQty" type="number" min="0" value="1" />
+        </div>
+        <div class="field">
+          <label>단위</label>
+          <input id="editUnit" type="text" value="개" placeholder="개, 박스, 롤" />
+        </div>
+      </div>
+      <div class="field">
+        <label>자재 사진 (카메라/앨범)</label>
+        <input id="editPhotoFile" type="file" accept="image/*" onchange="handlePhotoSelect(event)" />
+        <img id="editPhotoPreview" style="display:none; width:100%; max-height:180px; object-fit:contain; margin-top:8px; border-radius:10px; border:1px solid #dce2ec;" />
+      </div>
+      <button class="btn-full" onclick="saveItem()">저장하기</button>
+      <button id="deleteBtn" class="btn-full btn-danger" style="display:none" onclick="deleteItem()">삭제하기</button>
+    </div>
+  </div>
+
+  <!-- 사진 크게 보기 모달 -->
+  <div id="photoModal" class="modal-backdrop" style="align-items:center" onclick="this.classList.remove('open')">
+    <img id="photoFull" style="max-width:92vw; max-height:82vh; border-radius:14px; background:#fff;" />
+  </div>
+
+  <script>
+    const ZONES = [
+      { id: 'A', name: 'A구역' },
+      { id: 'B', name: 'B구역' },
+      { id: 'C', name: 'C구역' },
+      { id: 'D', name: 'D구역' },
+      { id: 'E', name: 'E구역' },
+      { id: 'F', name: 'F구역' },
+      { id: 'G', name: 'G구역' },
+      { id: 'HOSE', name: '호스 보관' },
+      { id: 'EQUIP', name: '장비실' },
+      { id: 'EXT', name: '소화기 수리 보관' }
+    ];
+
+    const SAMPLE_ITEMS = [
+      { id: '1', zone_id: 'A', name: '방열복 상하의 세트', spec: '대형 / 1번 랙', quantity: 6, unit: '벌', photo_url: '', updated_at: new Date().toISOString() },
+      { id: '2', zone_id: 'B', name: '공기호흡기 예비 용기', spec: '6.8L 카본', quantity: 12, unit: '병', photo_url: '', updated_at: new Date().toISOString() },
+      { id: '3', zone_id: 'C', name: '방화장갑', spec: 'L사이즈', quantity: 24, unit: '켤레', photo_url: '', updated_at: new Date().toISOString() },
+      { id: '4', zone_id: 'D', name: '구조용 로프', spec: '50m', quantity: 4, unit: '롤', photo_url: '', updated_at: new Date().toISOString() },
+      { id: '5', zone_id: 'HOSE', name: '소방호스 65mm', spec: '15m 신형', quantity: 18, unit: '본', photo_url: '', updated_at: new Date().toISOString() },
+      { id: '6', zone_id: 'EXT', name: '분말소화기 3.3kg', spec: '점검 완료분', quantity: 9, unit: '대', photo_url: '', updated_at: new Date().toISOString() }
+    ];
+
+    let state = {
+      tab: 'map',
+      selectedZone: null,
+      search: '',
+      items: [],
+      logs: [],
+      pendingPhotoDataUrl: '',
+      sbUrl: localStorage.getItem('wh_sb_url') || 'https://gposdmolustijxeztkwr.supabase.co',
+      sbKey: localStorage.getItem('wh_sb_key') || 'sb_publishable_TWpVcOfqC7XzfNyaHQJNbQ_-_x5eHnt'
+    };
+
+    function isLive() { return Boolean(state.sbUrl && state.sbKey); }
+
+    async function sbFetch(path, opts = {}) {
+      const headers = Object.assign({
+        'apikey': state.sbKey,
+        'Authorization': 'Bearer ' + state.sbKey,
+        'Content-Type': 'application/json'
+      }, opts.headers || {});
+      const res = await fetch(state.sbUrl.replace(/\/$/, '') + path, Object.assign({}, opts, { headers }));
+      if (!res.ok) throw new Error(await res.text());
+      const txt = await res.text();
+      return txt ? JSON.parse(txt) : null;
+    }
+
+    async function loadData() {
+      const badge = document.getElementById('modeBadge');
+      if (isLive()) {
+        badge.textContent = '실시간 DB 연결됨';
+        badge.classList.add('live');
+        try {
+          state.items = await sbFetch('/rest/v1/items?select=*&order=updated_at.desc');
+          state.logs = await sbFetch('/rest/v1/stock_logs?select=*&order=created_at.desc&limit=50');
+        } catch (e) {
+          console.error(e);
+          badge.textContent = 'DB 연결 오류';
+          badge.classList.remove('live');
+        }
+      } else {
+        badge.textContent = '로컬 체험';
+        badge.classList.remove('live');
+        const saved = localStorage.getItem('wh_items');
+        state.items = saved ? JSON.parse(saved) : SAMPLE_ITEMS;
+        const savedLogs = localStorage.getItem('wh_logs');
+        state.logs = savedLogs ? JSON.parse(savedLogs) : [];
+        if (!saved) localStorage.setItem('wh_items', JSON.stringify(state.items));
+      }
+      render();
+    }
+
+    function saveLocal() {
+      localStorage.setItem('wh_items', JSON.stringify(state.items));
+      localStorage.setItem('wh_logs', JSON.stringify(state.logs));
+    }
+
+    function fmtTime(iso) {
+      if (!iso) return '-';
+      const d = new Date(iso);
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      return `${m}/${day} ${hh}:${mm}`;
+    }
+
+    function zoneName(id) {
+      return (ZONES.find(z => z.id === id) || {}).name || id;
+    }
+
+    function switchTab(tab) {
+      state.tab = tab;
+      if (tab !== 'zone') state.selectedZone = null;
+      document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      render();
+    }
+
+    function openZone(zoneId) {
+      state.selectedZone = zoneId;
+      state.tab = 'zone';
+      document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+      render();
+    }
+
+    function onSearch(v) {
+      state.search = v.trim();
+      document.getElementById('searchClear').style.display = state.search ? 'block' : 'none';
+      render();
+    }
+
+    function clearSearch() {
+      document.getElementById('searchInput').value = '';
+      onSearch('');
+    }
+
+    async function changeQty(id, delta) {
+      const item = state.items.find(i => i.id === id);
+      if (!item) return;
+      const nextQty = Math.max(0, item.quantity + delta);
+      if (nextQty === item.quantity) return;
+      const now = new Date().toISOString();
+      item.quantity = nextQty;
+      item.updated_at = now;
+
+      const log = {
+        id: String(Date.now()),
+        item_id: item.id,
+        zone_id: item.zone_id,
+        item_name: item.name,
+        delta,
+        after_qty: nextQty,
+        created_at: now
+      };
+      state.logs.unshift(log);
+      render();
+
+      if (isLive()) {
+        await sbFetch(`/rest/v1/items?id=eq.${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ quantity: nextQty, updated_at: now })
+        });
+        await sbFetch('/rest/v1/stock_logs', {
+          method: 'POST',
+          body: JSON.stringify({
+            item_id: item.id,
+            zone_id: item.zone_id,
+            item_name: item.name,
+            delta,
+            after_qty: nextQty
+          })
+        });
+      } else {
+        saveLocal();
+      }
+    }
+
+    function renderItemCard(item, showZone = false) {
+      const thumb = item.photo_url
+        ? `<img class="item-thumb" src="${item.photo_url}" onclick="showPhoto('${item.photo_url}')" alt="${item.name}" />`
+        : `<div class="item-thumb" onclick="openEditModal('${item.id}')">📷</div>`;
+      return `
+        <div class="item-card">
+          ${thumb}
+          <div class="item-info" onclick="openEditModal('${item.id}')">
+            <div class="item-name">${item.name}</div>
+            <div class="item-meta">${showZone ? `[${zoneName(item.zone_id)}] ` : ''}${item.spec || '규격 없음'} · ${item.unit}</div>
+            <div class="item-updated">수정: ${fmtTime(item.updated_at)}</div>
+          </div>
+          <div class="qty-ctrl">
+            <button class="qty-btn" onclick="changeQty('${item.id}', -1)">-</button>
+            <div class="qty-val ${item.quantity === 0 ? 'zero' : ''}">${item.quantity}</div>
+            <button class="qty-btn" onclick="changeQty('${item.id}', 1)">+</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderMap() {
+      const countBy = id => state.items.filter(i => i.zone_id === id).length;
+      const box = (id, label, gridArea, cls = 'zone-box clickable') => {
+        const cnt = countBy(id);
+        return `
+          <div class="${cls}" style="grid-area:${gridArea}" onclick="openZone('${id}')">
+            <div class="zone-label">${label}</div>
+            <div class="zone-count ${cnt===0?'empty':''}">${cnt}종</div>
+          </div>
+        `;
+      };
+
+      // 원본 가로 도면을 시계방향 90도 회전한 세로(모바일) 배치
+      return `
+        <div class="map-card">
+          <div class="map-hint">
+            <span>구역을 누르면 자재 목록이 열립니다</span>
+            <span>총 ${state.items.length}개 품목</span>
+          </div>
+          <div class="floor-grid">
+            <!-- 상단: 안전팀 사무실 / 출입구 / A구역 -->
+            <div class="room-fixed" style="grid-area: 1 / 1 / 3 / 7">안전팀 사무실</div>
+            <div class="door-tag" style="grid-area: 1 / 7 / 3 / 9">출입구</div>
+            ${box('A', '▶ A구역', '1 / 9 / 4 / 13')}
+
+            <!-- 중상단: 107호 / C구역 / B구역 -->
+            <div class="room-107" style="grid-area: 3 / 1 / 9 / 7">107호</div>
+            ${box('C', '▶ C구역', '4 / 7 / 8 / 10')}
+            ${box('B', '▶ B구역', '4 / 10 / 13 / 13')}
+
+            <!-- 중단: D구역 / 출입구 -->
+            <div class="door-tag" style="grid-area: 8 / 7 / 9 / 9">출입구</div>
+            ${box('D', '▶ D구역', '9 / 4 / 11 / 9')}
+            ${box('HOSE', '호스 보관', '9 / 1 / 11 / 4')}
+
+            <!-- 중하단: E구역 / F구역 / 셔터 -->
+            <div class="shutter-tag" style="grid-area: 11 / 1 / 14 / 3">셔터</div>
+            ${box('E', '▶ E구역', '11 / 4 / 13 / 9')}
+            ${box('F', '▶ F구역', '13 / 4 / 15 / 9')}
+            <div class="door-tag" style="grid-area: 10 / 9 / 12 / 10">출입구</div>
+
+            <!-- 하단: 소화기 수리 / 장비실 / G구역 / Deluge Room -->
+            <div class="door-tag" style="grid-area: 14 / 1 / 16 / 3">출입구</div>
+            ${box('EXT', '소화기 수리', '15 / 3 / 17 / 6')}
+            ${box('EQUIP', '장비실', '15 / 6 / 17 / 9')}
+            ${box('G', '▶ G구역', '13 / 9 / 17 / 11')}
+            <div class="room-fixed" style="grid-area: 13 / 11 / 17 / 13">Deluge<br/>Room</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const main = document.getElementById('appMain');
+
+      // 검색 중이면 검색 결과 우선 표시
+      if (state.search) {
+        const q = state.search.toLowerCase();
+        const found = state.items.filter(i =>
+          i.name.toLowerCase().includes(q) ||
+          (i.spec || '').toLowerCase().includes(q) ||
+          zoneName(i.zone_id).toLowerCase().includes(q)
+        );
+        main.innerHTML = `
+          <div class="section-head">
+            <strong>검색 결과 (${found.length}건)</strong>
+            <button class="add-btn" onclick="openAddModal()">+ 자재 추가</button>
+          </div>
+          ${found.length ? found.map(i => renderItemCard(i, true)).join('') : '<div class="empty-box">일치하는 자재가 없어요.</div>'}
+        `;
+        return;
+      }
+
+      if (state.tab === 'map') {
+        main.innerHTML = renderMap();
+      } else if (state.tab === 'zone') {
+        const zid = state.selectedZone;
+        const list = state.items.filter(i => i.zone_id === zid);
+        main.innerHTML = `
+          <div class="section-head">
+            <button class="back-btn" onclick="switchTab('map')">← 도면</button>
+            <strong>${zoneName(zid)} (${list.length})</strong>
+            <button class="add-btn" onclick="openAddModal('${zid}')">+ 추가</button>
+          </div>
+          ${list.length ? list.map(i => renderItemCard(i, false)).join('') : '<div class="empty-box">등록된 자재가 없어요.<br/>오른쪽 위 <b>+ 추가</b>로 넣어 보세요.</div>'}
+        `;
+      } else if (state.tab === 'all') {
+        main.innerHTML = `
+          <div class="section-head">
+            <strong>전체 재고 (${state.items.length}종)</strong>
+            <button class="add-btn" onclick="openAddModal()">+ 자재 추가</button>
+          </div>
+          ${state.items.length ? state.items.map(i => renderItemCard(i, true)).join('') : '<div class="empty-box">등록된 자재가 없어요.</div>'}
+        `;
+      } else if (state.tab === 'logs') {
+        main.innerHTML = `
+          <div class="section-head"><strong>최근 입출고·수정 기록</strong></div>
+          ${state.logs.length ? state.logs.slice(0, 50).map(l => `
+            <div class="log-row">
+              <div>
+                <strong>[${zoneName(l.zone_id)}] ${l.item_name}</strong>
+                <div class="item-updated">${fmtTime(l.created_at)}</div>
+              </div>
+              <div style="text-align:right">
+                <span style="font-weight:700; color:${l.delta >= 0 ? 'var(--success)' : 'var(--danger)'}">
+                  ${l.delta > 0 ? '+' + l.delta : l.delta}
+                </span>
+                <div class="item-updated">잔여 ${l.after_qty}</div>
+              </div>
+            </div>
+          `).join('') : '<div class="empty-box">아직 수량 변경 기록이 없어요.</div>'}
+        `;
+      } else if (state.tab === 'settings') {
+        const base = location.href.split('?')[0];
+        main.innerHTML = `
+          <div class="map-card" style="margin-bottom:12px">
+            <div style="font-weight:700; margin-bottom:8px">🔗 Supabase 실시간 DB 연결</div>
+            <div class="field"><label>Project URL</label><input id="cfgUrl" value="${state.sbUrl}" placeholder="https://xxxx.supabase.co" /></div>
+            <div class="field"><label>Anon Key</label><input id="cfgKey" value="${state.sbKey}" placeholder="eyJ..." /></div>
+            <button class="btn-full" onclick="saveConfig()">연결 저장</button>
+          </div>
+          <div class="map-card">
+            <div style="font-weight:700; margin-bottom:8px">📱 구역별 QR 바로가기 주소</div>
+            <div style="font-size:12px; color:var(--muted); margin-bottom:8px">아래 주소를 QR로 만들면 스캔 즉시 해당 구역이 열립니다.</div>
+            ${ZONES.map(z => `
+              <div style="font-size:12px; padding:6px 0; border-bottom:1px solid #f1f5f9">
+                <strong>${z.name}</strong><br/>
+                <code style="color:var(--accent); word-break:break-all">${base}?zone=${z.id}</code>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+    }
+
+    function saveConfig() {
+      state.sbUrl = document.getElementById('cfgUrl').value.trim();
+      state.sbKey = document.getElementById('cfgKey').value.trim();
+      localStorage.setItem('wh_sb_url', state.sbUrl);
+      localStorage.setItem('wh_sb_key', state.sbKey);
+      loadData();
+    }
+
+    function populateZoneSelect(selected) {
+      document.getElementById('editZone').innerHTML = ZONES.map(z =>
+        `<option value="${z.id}" ${z.id === selected ? 'selected' : ''}>${z.name}</option>`
+      ).join('');
+    }
+
+    function openAddModal(zoneId = 'A') {
+      document.getElementById('modalTitle').textContent = '자재 추가';
+      document.getElementById('editId').value = '';
+      populateZoneSelect(zoneId);
+      document.getElementById('editName').value = '';
+      document.getElementById('editSpec').value = '';
+      document.getElementById('editQty').value = 1;
+      document.getElementById('editUnit').value = '개';
+      document.getElementById('editPhotoFile').value = '';
+      document.getElementById('editPhotoPreview').style.display = 'none';
+      document.getElementById('deleteBtn').style.display = 'none';
+      state.pendingPhotoDataUrl = '';
+      document.getElementById('itemModal').classList.add('open');
+    }
+
+    function openEditModal(id) {
+      const item = state.items.find(i => i.id === id);
+      if (!item) return;
+      document.getElementById('modalTitle').textContent = '자재 수정';
+      document.getElementById('editId').value = item.id;
+      populateZoneSelect(item.zone_id);
+      document.getElementById('editName').value = item.name;
+      document.getElementById('editSpec').value = item.spec || '';
+      document.getElementById('editQty').value = item.quantity;
+      document.getElementById('editUnit').value = item.unit || '개';
+      document.getElementById('editPhotoFile').value = '';
+      state.pendingPhotoDataUrl = item.photo_url || '';
+      const prev = document.getElementById('editPhotoPreview');
+      if (item.photo_url) { prev.src = item.photo_url; prev.style.display = 'block'; }
+      else { prev.style.display = 'none'; }
+      document.getElementById('deleteBtn').style.display = 'block';
+      document.getElementById('itemModal').classList.add('open');
+    }
+
+    function closeModal() {
+      document.getElementById('itemModal').classList.remove('open');
+    }
+
+    function showPhoto(url) {
+      document.getElementById('photoFull').src = url;
+      document.getElementById('photoModal').classList.add('open');
+    }
+
+    function handlePhotoSelect(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const img = new Image();
+        img.onload = () => {
+          const max = 900;
+          let w = img.width, h = img.height;
+          if (w > max || h > max) {
+            if (w > h) { h = Math.round(h * max / w); w = max; }
+            else { w = Math.round(w * max / h); h = max; }
+          }
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          c.getContext('2d').drawImage(img, 0, 0, w, h);
+          state.pendingPhotoDataUrl = c.toDataURL('image/jpeg', 0.78);
+          const prev = document.getElementById('editPhotoPreview');
+          prev.src = state.pendingPhotoDataUrl;
+          prev.style.display = 'block';
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function saveItem() {
+      const id = document.getElementById('editId').value;
+      const zone_id = document.getElementById('editZone').value;
+      const name = document.getElementById('editName').value.trim();
+      if (!name) return alert('품명을 입력해 주세요.');
+      const spec = document.getElementById('editSpec').value.trim();
+      const quantity = Math.max(0, parseInt(document.getElementById('editQty').value || '0', 10));
+      const unit = document.getElementById('editUnit').value.trim() || '개';
+      const now = new Date().toISOString();
+
+      let photo_url = state.pendingPhotoDataUrl;
+
+      if (isLive()) {
+        if (photo_url && photo_url.startsWith('data:image')) {
+          const blob = await (await fetch(photo_url)).blob();
+          const path = `${zone_id}/${Date.now()}.jpg`;
+          const upRes = await fetch(`${state.sbUrl.replace(/\/$/, '')}/storage/v1/object/item-photos/${path}`, {
+            method: 'POST',
+            headers: { 'apikey': state.sbKey, 'Authorization': 'Bearer ' + state.sbKey, 'Content-Type': 'image/jpeg' },
+            body: blob
+          });
+          if (upRes.ok) photo_url = `${state.sbUrl.replace(/\/$/, '')}/storage/v1/object/public/item-photos/${path}`;
+        }
+        if (id) {
+          await sbFetch(`/rest/v1/items?id=eq.${id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ zone_id, name, spec, quantity, unit, photo_url, updated_at: now })
+          });
+        } else {
+          await sbFetch('/rest/v1/items', {
+            method: 'POST',
+            body: JSON.stringify({ zone_id, name, spec, quantity, unit, photo_url, updated_at: now })
+          });
+        }
+        await loadData();
+      } else {
+        if (id) {
+          const idx = state.items.findIndex(i => i.id === id);
+          if (idx >= 0) state.items[idx] = { id, zone_id, name, spec, quantity, unit, photo_url, updated_at: now };
+        } else {
+          state.items.unshift({ id: String(Date.now()), zone_id, name, spec, quantity, unit, photo_url, updated_at: now });
+          state.logs.unshift({ id: String(Date.now()+1), zone_id, item_name: name, delta: quantity, after_qty: quantity, created_at: now });
+        }
+        saveLocal();
+        render();
+      }
+      closeModal();
+    }
+
+    async function deleteItem() {
+      const id = document.getElementById('editId').value;
+      if (!id || !confirm('이 자재를 삭제할까요?')) return;
+      if (isLive()) {
+        await sbFetch(`/rest/v1/items?id=eq.${id}`, { method: 'DELETE' });
+        await loadData();
+      } else {
+        state.items = state.items.filter(i => i.id !== id);
+        saveLocal();
+        render();
+      }
+      closeModal();
+    }
+
+    // URL 파라미터(?zone=A 등)로 QR 진입 지원
+    const params = new URLSearchParams(location.search);
+    const qrZone = params.get('zone');
+    if (qrZone && ZONES.some(z => z.id === qrZone.toUpperCase())) {
+      state.selectedZone = qrZone.toUpperCase();
+      state.tab = 'zone';
+    }
+    loadData();
+  </script>
+</body>
+</html>
