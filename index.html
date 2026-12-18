@@ -1356,7 +1356,7 @@
   </div>
 
   <!-- 사진 크게 보기 모달 -->
-  <div id="photoModal" class="modal-backdrop" style="align-items:center" onclick="this.classList.remove('open')">
+  <div id="photoModal" class="modal-backdrop" style="align-items:center" onclick="this.classList.remove('open'); applyPendingSync()">
     <img id="photoFull" style="max-width:92vw; max-height:82vh; border-radius:14px; background:#fff;" />
   </div>
 
@@ -1542,27 +1542,388 @@
       return txt ? JSON.parse(txt) : null;
     }
 
+    /* ---------- 실시간 자동 동기화 (5초 폴링 + 포커스·탭 복귀 즉시 + Realtime 보조) ---------- */
+
+    // 5초마다 조용히 다시 읽어 와서, 실제 데이터가 바뀐 경우에만 화면을 갱신한다.
+    // 갱신 중에는 로딩 표시·토스트를 띄우지 않으며, 입력·편집 중이면 최신 데이터만 보류했다가 끝난 직후 반영한다.
+    const AUTO_SYNC_INTERVAL_MS = 5000;
+    const REALTIME_TABLES = ['items', 'zones', 'stock_logs'];
+    const REALTIME_RETRY_MAX_MS = 30000;
+    let autoSyncTimer = null;
+    let autoSyncInFlight = false;      // 중복 동시 동기화 요청 방지 가드
+    let pendingSyncSnapshot = null;    // 입력·편집 중 보류해 둔 최신 데이터
+    let pendingSyncReason = '';
+    let mutationCount = 0;             // 쓰기 요청 진행 중 카운터 (진행 중엔 백그라운드 동기화를 건너뜀)
+    let dataEpoch = 0;                 // 명시적 로드·쓰기마다 증가 → 그 전에 시작한 백그라운드 결과는 버림
+    let lastSyncAt = 0;
+    let lastSyncReason = '';
+    let lastSyncError = '';
+
+    // 자재·기록·도면·구매목록을 한 번에 읽어 스냅샷으로 돌려준다 (GET만 사용 — DB 쓰기 없음)
+    async function fetchLiveSnapshot() {
+      const rows = await Promise.all([
+        sbFetch('/rest/v1/items?select=*&order=updated_at.desc'),
+        sbFetch(`/rest/v1/stock_logs?select=*&order=created_at.desc&limit=${LOG_PAGE_LIMIT}`),
+        sbFetch('/rest/v1/zones?select=id,name,sort_order')
+      ]);
+      // zones 테이블의 예약 행(_floor_layout_, _purchase_list_)만 도면·구매 목록 데이터로 쓰고,
+      // 실제 자재 구역 목록은 activeZones()에서 항상 예약 행을 제외한다.
+      const zoneRows = rows[2] || [];
+      const layoutRow = zoneRows.find(z => z.id === LAYOUT_ROW_ID);
+      const purchaseRow = zoneRows.find(z => z.id === PURCHASE_ROW_ID);
+      return {
+        items: rows[0] || [],
+        logs: rows[1] || [],
+        layout: normalizeLayout(layoutRow ? layoutRow.name : null),
+        purchase: normalizePurchase(purchaseRow ? purchaseRow.name : null)
+      };
+    }
+
+    // 로컬 체험 모드: localStorage에 저장된 값을 같은 스냅샷 형태로 읽는다
+    function fetchLocalSnapshot() {
+      let items = [];
+      const saved = localStorage.getItem('wh_items');
+      if (saved) { try { items = JSON.parse(saved) || []; } catch (e) { items = []; } }
+      let logs = [];
+      const savedLogs = localStorage.getItem('wh_logs');
+      if (savedLogs) { try { logs = JSON.parse(savedLogs) || []; } catch (e) { logs = []; } }
+      return {
+        items,
+        logs,
+        layout: normalizeLayout(localStorage.getItem('wh_layout')),
+        purchase: normalizePurchase(localStorage.getItem('wh_purchase'))
+      };
+    }
+
+    function setStateFromSnapshot(snap) {
+      state.items = snap.items;
+      state.logs = snap.logs;
+      state.layout = snap.layout;
+      state.purchase = snap.purchase;
+    }
+
+    function snapshotOfState() {
+      return { items: state.items, logs: state.logs, layout: state.layout, purchase: state.purchase };
+    }
+
+    // 데이터가 실제로 바뀌었는지 비교하기 위한 서명 (같은 데이터면 화면을 다시 그리지 않는다)
+    function dataSignature(s) {
+      const items = (s.items || []).map(it => [
+        String(it.id == null ? '' : it.id), it.zone_id || '', it.name || '', it.spec || '',
+        Number(it.quantity) || 0, it.unit || '', it.photo_url || '', it.updated_at || ''
+      ]);
+      const logs = (s.logs || []).map(l => [
+        String(l.id == null ? '' : l.id), l.item_id == null ? '' : String(l.item_id), l.zone_id || '',
+        l.item_name || '', Number(l.delta) || 0, Number(l.after_qty) || 0, l.created_at || ''
+      ]);
+      const layout = normalizeLayout(cloneLayout(s.layout || []));
+      const purchase = normalizePurchase(s.purchase || []);
+      return JSON.stringify([items, logs, layout, purchase]);
+    }
+
+    function isEditableEl(el) {
+      if (!el || !el.tagName) return false;
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+      return Boolean(el.isContentEditable);
+    }
+
+    function isModalOpen(id) {
+      const el = document.getElementById(id);
+      return Boolean(el && el.classList.contains('open'));
+    }
+
+    // 지금 사용자가 입력·편집 중이라 화면을 덮어쓰면 안 되는 상태인가?
+    function isSyncBlocked() {
+      if (state.editMode) return true;                       // 도면 편집 모드
+      if (isModalOpen('itemModal') || isModalOpen('qtyModal') ||
+          isModalOpen('confirmModal') || isModalOpen('photoModal')) return true; // 품목·수량·확인·사진 모달
+      if (openDrawerName) return true;                       // 🛒 구매 · ⚙️ 설정 드로어
+      if (!isDesktop() && state.tab === 'settings') return true; // 모바일 ⚙️ 설정 탭 (입력 중인 연결 설정 보호)
+      if (isEditableEl(document.activeElement)) return true; // input/textarea/select 포커스 중 (검색창 등)
+      return false;
+    }
+
+    // 스크롤 위치(데스크탑 칼럼별 .col-scroll / 모바일 창)를 잠시 기억해 두었다가 그대로 되돌린다
+    function captureScrollState() {
+      if (isDesktop()) {
+        const out = {};
+        ['colMapBody', 'colAllBody', 'colLogsBody'].forEach(id => {
+          const el = document.getElementById(id);
+          out[id] = el ? el.scrollTop : 0;
+        });
+        return out;
+      }
+      return { win: window.scrollY || window.pageYOffset || 0 };
+    }
+
+    function restoreScrollState(saved) {
+      if (!saved) return;
+      if (isDesktop()) {
+        Object.keys(saved).forEach(id => {
+          const el = document.getElementById(id);
+          if (el && el.scrollTop !== saved[id]) el.scrollTop = saved[id];
+        });
+      } else if (typeof saved.win === 'number') {
+        if (Math.abs((window.scrollY || 0) - saved.win) > 0.5) window.scrollTo(0, saved.win);
+      }
+    }
+
+    // 받아 둔 새 데이터를 지금 화면에 조용히 반영 (로딩 표시·토스트 없음)
+    function applySnapshotSilently(snap, reason) {
+      const scroll = captureScrollState();
+      setStateFromSnapshot(snap);
+      pendingSyncSnapshot = null;
+      pendingSyncReason = '';
+      render();
+      restoreScrollState(scroll);
+      lastSyncAt = Date.now();
+      lastSyncReason = reason || 'sync';
+    }
+
+    // 새 스냅샷을 받았을 때: 같은 데이터면 아무것도 하지 않고, 입력·편집 중이면 보류만 한다
+    function receiveSnapshot(snap, reason) {
+      if (!snap) return false;
+      const same = dataSignature(snap) === dataSignature(snapshotOfState());
+      if (same) {
+        pendingSyncSnapshot = null;
+        pendingSyncReason = '';
+        return false;
+      }
+      if (isSyncBlocked()) {
+        pendingSyncSnapshot = snap;
+        pendingSyncReason = reason || '';
+        return false;
+      }
+      applySnapshotSilently(snap, reason);
+      return true;
+    }
+
+    // 보류해 둔 데이터가 있고 입력·편집이 끝났으면 지금 반영한다
+    function applyPendingSync() {
+      if (!pendingSyncSnapshot) return false;
+      if (isSyncBlocked()) return false;
+      const snap = pendingSyncSnapshot;
+      pendingSyncSnapshot = null;
+      pendingSyncReason = '';
+      if (dataSignature(snap) === dataSignature(snapshotOfState())) {
+        lastSyncAt = Date.now();
+        lastSyncReason = 'pending';
+        return false;
+      }
+      applySnapshotSilently(snap, 'pending');
+      return true;
+    }
+
+    // 조용한 백그라운드 동기화 1회 (겹쳐 호출되면 진행 중인 요청은 건너뛴다)
+    async function backgroundSync(reason) {
+      if (autoSyncInFlight) return false;
+      if (mutationCount > 0) return false;
+      if (!dataReady) return false;
+      if (reason === 'interval' && document.hidden) return false;
+      autoSyncInFlight = true;
+      const epoch = dataEpoch;
+      lastSyncReason = reason || '';
+      try {
+        const snap = isLive() ? await fetchLiveSnapshot() : fetchLocalSnapshot();
+        // 받아 오는 사이에 쓰기/명시적 로드가 있었으면 이 결과는 낡은 것이므로 버린다
+        if (epoch !== dataEpoch || mutationCount > 0) return false;
+        lastSyncError = '';
+        return receiveSnapshot(snap, reason);
+      } catch (e) {
+        // 백그라운드 실패는 배지·토스트를 건드리지 않고 조용히 다음 주기에 다시 시도한다
+        lastSyncError = String((e && e.message) || e);
+        return false;
+      } finally {
+        autoSyncInFlight = false;
+      }
+    }
+
+    function startAutoSync() {
+      if (autoSyncTimer) clearInterval(autoSyncTimer);
+      autoSyncTimer = setInterval(() => { backgroundSync('interval'); }, AUTO_SYNC_INTERVAL_MS);
+    }
+
+    // 쓰기 요청(입출고·등록·수정·삭제·구매·도면 저장) 시작/끝: 그 사이 백그라운드 값이 화면을 덮어쓰지 않게 한다
+    function beginMutation() {
+      mutationCount++;
+      dataEpoch++;                 // 진행 중이던 백그라운드 조회 결과를 버림
+      pendingSyncSnapshot = null;  // 쓰기 전에 보류해 둔 값은 더 이상 최신이 아님
+      pendingSyncReason = '';
+    }
+
+    function endMutation() {
+      mutationCount = Math.max(0, mutationCount - 1);
+    }
+
+    // 입력칸 포커스가 풀리면 잠시 뒤(그 다음 탭 동작이 끝난 뒤) 보류 데이터를 반영한다
+    let focusFlushTimer = null;
+    document.addEventListener('focusout', () => {
+      if (focusFlushTimer) clearTimeout(focusFlushTimer);
+      focusFlushTimer = setTimeout(() => { focusFlushTimer = null; applyPendingSync(); }, 260);
+    });
+
+    // 탭 복귀/창 포커스/온라인 복귀 시 즉시 동기화
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) backgroundSync('visibility');
+    });
+    window.addEventListener('focus', () => { backgroundSync('focus'); });
+    window.addEventListener('online', () => { backgroundSync('online'); });
+
+    /* ---------- Supabase Realtime(WebSocket) 보조 구독 ----------
+       테이블에 변경이 생기면 즉시 backgroundSync를 부른다.
+       Publication 미설정·WebSocket 연결 실패 등으로 구독이 안 되더라도
+       5초 백그라운드 폴링(startAutoSync)이 항상 안전하게 백업한다. */
+    let rtSocket = null;
+    let rtGen = 0;
+    let rtRef = 0;
+    let rtRetryTimer = null;
+    let rtRetryDelay = 1000;
+    let rtHeartbeatTimer = null;
+    let rtStatus = 'off';            // 'off' | 'connecting' | 'joined' | 'retrying' | 'unavailable'
+    let rtDisabledTables = {};       // publication에 없거나 권한이 없어 구독이 거부된 테이블
+    let rtSyncTimer = null;
+
+    function realtimeWsUrl() {
+      const base = String(state.sbUrl || '').trim().replace(/\/+$/, '');
+      if (!base) return '';
+      const wsBase = base.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
+      if (!/^wss?:\/\//i.test(wsBase)) return '';
+      return wsBase + '/realtime/v1/websocket?apikey=' + encodeURIComponent(state.sbKey || '') + '&vsn=1.0.0';
+    }
+
+    function stopRealtime() {
+      rtGen++;
+      if (rtRetryTimer) { clearTimeout(rtRetryTimer); rtRetryTimer = null; }
+      if (rtHeartbeatTimer) { clearInterval(rtHeartbeatTimer); rtHeartbeatTimer = null; }
+      if (rtSyncTimer) { clearTimeout(rtSyncTimer); rtSyncTimer = null; }
+      const ws = rtSocket;
+      rtSocket = null;
+      rtStatus = 'off';
+      rtDisabledTables = {};
+      if (ws) {
+        ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
+        try { ws.close(); } catch (e) { /* 이미 닫힌 소켓은 무시 */ }
+      }
+    }
+
+    function startRealtime() {
+      stopRealtime();
+      rtRetryDelay = 1000;
+      if (!isLive() || typeof WebSocket === 'undefined') return;
+      connectRealtime();
+    }
+
+    function scheduleRealtimeRetry(gen) {
+      if (gen !== rtGen || rtRetryTimer) return;
+      const delay = rtRetryDelay;
+      rtRetryDelay = Math.min(rtRetryDelay * 2, REALTIME_RETRY_MAX_MS);
+      rtStatus = 'retrying';
+      rtRetryTimer = setTimeout(() => {
+        rtRetryTimer = null;
+        if (gen !== rtGen) return;
+        connectRealtime();
+      }, delay);
+    }
+
+    function markRealtimeTableDisabled(table, ws) {
+      if (!table || REALTIME_TABLES.indexOf(table) < 0) return;
+      rtDisabledTables[table] = true;
+      if (REALTIME_TABLES.every(t => rtDisabledTables[t])) {
+        // 모든 테이블 구독이 거부되면 WebSocket은 닫고 5초 폴링만 계속한다
+        rtStatus = 'unavailable';
+        try { ws.close(); } catch (e) { /* 무시 */ }
+      }
+    }
+
+    function connectRealtime() {
+      const url = realtimeWsUrl();
+      if (!url) return;
+      const tables = REALTIME_TABLES.filter(t => !rtDisabledTables[t]);
+      if (!tables.length) { rtStatus = 'unavailable'; return; }
+      const gen = ++rtGen;
+      let ws = null;
+      try { ws = new WebSocket(url); } catch (e) { scheduleRealtimeRetry(gen); return; }
+      rtSocket = ws;
+      rtStatus = 'connecting';
+      ws.onopen = () => {
+        if (gen !== rtGen) { try { ws.close(); } catch (e) {} return; }
+        rtStatus = 'joined';
+        tables.forEach(table => {
+          try {
+            ws.send(JSON.stringify({
+              topic: 'realtime:public:' + table,
+              event: 'phx_join',
+              ref: String(++rtRef),
+              join_ref: String(rtRef),
+              payload: {
+                config: {
+                  broadcast: { self: false },
+                  presence: { key: '' },
+                  postgres_changes: [{ event: '*', schema: 'public', table }]
+                }
+              }
+            }));
+          } catch (e) { /* 전송 실패는 onclose → 재시도로 이어진다 */ }
+        });
+        if (rtHeartbeatTimer) clearInterval(rtHeartbeatTimer);
+        rtHeartbeatTimer = setInterval(() => {
+          if (ws.readyState !== 1) return;
+          try {
+            ws.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(++rtRef), join_ref: null }));
+          } catch (e) { /* 무시 */ }
+        }, 25000);
+      };
+      ws.onmessage = ev => {
+        if (gen !== rtGen) return;
+        handleRealtimeMessage(ev.data, ws);
+      };
+      ws.onerror = () => { /* 연결 실패는 onclose에서 감지해 조용히 재시도한다 */ };
+      ws.onclose = () => {
+        if (gen !== rtGen) return;
+        if (rtHeartbeatTimer) { clearInterval(rtHeartbeatTimer); rtHeartbeatTimer = null; }
+        if (rtSocket === ws) rtSocket = null;
+        if (rtStatus === 'unavailable') return;   // 구독할 테이블이 없어 스스로 닫은 경우
+        scheduleRealtimeRetry(gen);
+      };
+    }
+
+    function handleRealtimeMessage(raw, ws) {
+      let msg = null;
+      try { msg = JSON.parse(raw); } catch (e) { return; }
+      if (!msg || !msg.event) return;
+      if (msg.event === 'postgres_changes') {
+        // 실제 변경 이벤트 → 잠깐 모았다가 조용히 다시 읽어 온다 (5초 폴링과 무관하게 즉시 반영)
+        if (rtSyncTimer) return;
+        rtSyncTimer = setTimeout(() => { rtSyncTimer = null; backgroundSync('realtime'); }, 120);
+        return;
+      }
+      if (msg.event === 'system' && msg.payload && msg.payload.status === 'error') {
+        // Publication 미설정·권한 부족 등으로 해당 테이블 변경 구독이 거부됨 → 그 테이블은 조용히 포기
+        const topic = String(msg.topic || '');
+        const table = topic.indexOf('realtime:public:') === 0 ? topic.slice('realtime:public:'.length) : '';
+        markRealtimeTableDisabled(table, ws);
+        return;
+      }
+      if (msg.event === 'phx_reply' && msg.payload && msg.payload.status === 'error') {
+        const topic = String(msg.topic || '');
+        const table = topic.indexOf('realtime:public:') === 0 ? topic.slice('realtime:public:'.length) : '';
+        markRealtimeTableDisabled(table, ws);
+        return;
+      }
+      // phx_reply ok / heartbeat / phx_error 등은 상태 확인용으로만 쓰고 조용히 넘어간다
+    }
+
     async function loadData() {
       const badge = document.getElementById('modeBadge');
+      dataEpoch++;
       if (isLive()) {
         badge.textContent = '실시간 DB 연결됨';
         badge.classList.add('live');
         badge.classList.remove('editing');
         try {
-          const rows = await Promise.all([
-            sbFetch('/rest/v1/items?select=*&order=updated_at.desc'),
-            sbFetch(`/rest/v1/stock_logs?select=*&order=created_at.desc&limit=${LOG_PAGE_LIMIT}`),
-            sbFetch('/rest/v1/zones?select=id,name,sort_order')
-          ]);
-          state.items = rows[0] || [];
-          state.logs = rows[1] || [];
-          // zones 테이블의 예약 행(_floor_layout_, _purchase_list_)만 도면·구매 목록 데이터로 쓰고,
-          // 실제 자재 구역 목록은 activeZones()에서 항상 예약 행을 제외한다.
-          const zoneRows = rows[2] || [];
-          const layoutRow = zoneRows.find(z => z.id === LAYOUT_ROW_ID);
-          state.layout = normalizeLayout(layoutRow ? layoutRow.name : null);
-          const purchaseRow = zoneRows.find(z => z.id === PURCHASE_ROW_ID);
-          state.purchase = normalizePurchase(purchaseRow ? purchaseRow.name : null);
+          const snap = await fetchLiveSnapshot();
+          setStateFromSnapshot(snap);
         } catch (e) {
           console.error(e);
           badge.textContent = 'DB 연결 오류';
@@ -1586,6 +1947,11 @@
       }
       if (state.editMode) state.editLayout = normalizeLayout(state.editLayout);
       dataReady = true;
+      dataEpoch++; // 로드 중에 시작한 백그라운드 조회 결과는 버린다
+      pendingSyncSnapshot = null;
+      pendingSyncReason = '';
+      lastSyncAt = Date.now();
+      lastSyncReason = 'load';
       render();
     }
 
@@ -1681,7 +2047,8 @@
       if (tab !== 'zone') state.selectedZone = null;
       syncNav();
       persistTab();
-      render();
+      // 입력·편집을 막던 화면(설정 탭 등)에서 나오면 보류해 둔 최신 데이터를 바로 반영한다
+      if (!applyPendingSync()) render();
       if (tab === 'purchase') refreshPurchase();
     }
 
@@ -1744,14 +2111,15 @@
       const backdrop = document.getElementById(name === 'purchase' ? 'purchaseDrawer' : 'settingsDrawer');
       const body = document.getElementById(name === 'purchase' ? 'purchaseDrawerBody' : 'settingsDrawerBody');
       if (!backdrop || !body) return;
-      if (openDrawerName && openDrawerName !== name) closeDrawer();
+      if (openDrawerName && openDrawerName !== name) closeDrawer(true);
       openDrawerName = name;
       body.innerHTML = name === 'purchase' ? renderPurchase(true) : renderSettingsView();
       backdrop.classList.add('open');
       if (name === 'purchase') refreshPurchase();
     }
 
-    function closeDrawer() {
+    // keepPending: 다른 드로어로 바로 바꿔 열 때는 중간에 반영하지 않는다
+    function closeDrawer(keepPending) {
       openDrawerName = '';
       ['purchaseDrawer', 'settingsDrawer'].forEach(id => {
         const el = document.getElementById(id);
@@ -1761,6 +2129,7 @@
         const el = document.getElementById(id);
         if (el) el.innerHTML = '';
       });
+      if (!keepPending) applyPendingSync();
     }
 
     function onSearch(v) {
@@ -1796,63 +2165,68 @@
       const nextQty = Math.max(0, item.quantity + delta);
       const applied = nextQty - prevQty;
       if (applied === 0) return false;
-      const now = new Date().toISOString();
-      item.quantity = nextQty;
-      item.updated_at = now;
+      beginMutation();
+      try {
+        const now = new Date().toISOString();
+        item.quantity = nextQty;
+        item.updated_at = now;
 
-      const log = {
-        id: 'tmp-' + Date.now(),
-        item_id: item.id,
-        zone_id: item.zone_id,
-        item_name: item.name,
-        delta: applied,
-        after_qty: nextQty,
-        created_at: now
-      };
-      state.logs.unshift(log);
-      render();
+        const log = {
+          id: 'tmp-' + Date.now(),
+          item_id: item.id,
+          zone_id: item.zone_id,
+          item_name: item.name,
+          delta: applied,
+          after_qty: nextQty,
+          created_at: now
+        };
+        state.logs.unshift(log);
+        render();
 
-      if (isLive()) {
-        try {
-          await sbFetch(`/rest/v1/items?id=eq.${encodeURIComponent(id)}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ quantity: nextQty, updated_at: now })
-          });
-        } catch (e) {
-          console.error(e);
-          // 재고 저장 자체가 실패했으면 화면을 원래대로 돌린다
-          item.quantity = prevQty;
-          item.updated_at = prevUpdated;
-          const at0 = state.logs.indexOf(log);
-          if (at0 >= 0) state.logs.splice(at0, 1);
-          render();
-          toast('수량 저장 실패: ' + (e.message || e));
-          return false;
-        }
-        try {
-          const savedLog = await insertStockLog({
-            item_id: item.id,
-            zone_id: item.zone_id,
-            item_name: item.name,
-            delta: applied,
-            after_qty: nextQty
-          });
-          // 화면에 먼저 넣어 둔 임시 행(가짜 id)을 DB가 만든 실제 행으로 바꿔 둔다 (바로 삭제할 수 있도록)
-          if (Array.isArray(savedLog) && savedLog[0]) {
-            const at = state.logs.indexOf(log);
-            if (at >= 0) state.logs[at] = savedLog[0];
+        if (isLive()) {
+          try {
+            await sbFetch(`/rest/v1/items?id=eq.${encodeURIComponent(id)}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ quantity: nextQty, updated_at: now })
+            });
+          } catch (e) {
+            console.error(e);
+            // 재고 저장 자체가 실패했으면 화면을 원래대로 돌린다
+            item.quantity = prevQty;
+            item.updated_at = prevUpdated;
+            const at0 = state.logs.indexOf(log);
+            if (at0 >= 0) state.logs.splice(at0, 1);
+            render();
+            toast('수량 저장 실패: ' + (e.message || e));
+            return false;
           }
-        } catch (e) {
-          console.error('stock_logs insert 실패', e);
-          const at = state.logs.indexOf(log);
-          if (at >= 0) state.logs.splice(at, 1);
-          render();
-          toast('수량은 저장됐지만 입출고 기록을 남기지 못했어요: ' + (e.message || e));
+          try {
+            const savedLog = await insertStockLog({
+              item_id: item.id,
+              zone_id: item.zone_id,
+              item_name: item.name,
+              delta: applied,
+              after_qty: nextQty
+            });
+            // 화면에 먼저 넣어 둔 임시 행(가짜 id)을 DB가 만든 실제 행으로 바꿔 둔다 (바로 삭제할 수 있도록)
+            if (Array.isArray(savedLog) && savedLog[0]) {
+              const at = state.logs.indexOf(log);
+              if (at >= 0) state.logs[at] = savedLog[0];
+            }
+          } catch (e) {
+            console.error('stock_logs insert 실패', e);
+            const at = state.logs.indexOf(log);
+            if (at >= 0) state.logs.splice(at, 1);
+            render();
+            toast('수량은 저장됐지만 입출고 기록을 남기지 못했어요: ' + (e.message || e));
+          }
+          return true;
         }
+        saveLocal();
         return true;
+      } finally {
+        endMutation();
       }
-      saveLocal();
-      return true;
     }
 
     /* ---------- 수량 조절(슬라이더) 모달 ---------- */
@@ -2020,10 +2394,12 @@
       updateQtyModal();
     }
 
-    function closeQtyModal() {
+    // keepPending: 저장 때문에 닫는 경우에는 바로 이어지는 쓰기(changeQty)가 보류 값을 정리하도록 둔다
+    function closeQtyModal(keepPending) {
       qtyModalState = null;
       const modal = document.getElementById('qtyModal');
       if (modal) modal.classList.remove('open');
+      if (!keepPending) applyPendingSync();
     }
 
     async function saveQtyModal() {
@@ -2051,7 +2427,7 @@
       const isOut = st.mode === 'out';
       const name = item.name;
       const delta = isOut ? -amt : amt;
-      closeQtyModal();
+      closeQtyModal(true);
       const ok = await changeQty(id, delta);
       if (!ok) return;
       const after = item.quantity;
@@ -2083,6 +2459,8 @@
       document.body.classList.remove('editing');
       const si = document.getElementById('searchInput');
       if (si) si.disabled = false;
+      // 도면 편집 중 보류해 둔 최신 데이터를 편집이 끝난 직후 반영한다
+      applyPendingSync();
     }
 
     function cancelEdit() {
@@ -2223,6 +2601,7 @@
     async function saveLayout() {
       if (!state.editLayout) return;
       const payload = JSON.stringify(state.editLayout);
+      beginMutation();
       try {
         if (isLive()) {
           await sbFetch('/rest/v1/zones?on_conflict=id', {
@@ -2240,6 +2619,8 @@
       } catch (e) {
         console.error(e);
         alert('도면 저장에 실패했어요.\n' + (e.message || e));
+      } finally {
+        endMutation();
       }
     }
 
@@ -2658,6 +3039,7 @@
       localStorage.setItem('wh_sb_url', state.sbUrl);
       localStorage.setItem('wh_sb_key', state.sbKey);
       loadData();
+      startRealtime(); // 새 연결 정보로 Realtime 구독을 다시 시도한다 (실패해도 5초 폴링이 백업)
     }
 
     function populateZoneSelect(selected) {
@@ -2702,6 +3084,7 @@
 
     function closeModal() {
       document.getElementById('itemModal').classList.remove('open');
+      applyPendingSync(); // 품목 등록/수정 모달 중 보류해 둔 최신 데이터를 닫자마자 반영
     }
 
     function showPhoto(url) {
@@ -2746,78 +3129,82 @@
       const now = new Date().toISOString();
 
       let photo_url = state.pendingPhotoDataUrl;
-
-      if (isLive()) {
-        let logError = null;
-        try {
-          if (photo_url && photo_url.startsWith('data:image')) {
-            const blob = await (await fetch(photo_url)).blob();
-            const path = `${zone_id}/${Date.now()}.jpg`;
-            const upRes = await fetch(`${state.sbUrl.replace(/\/$/, '')}/storage/v1/object/item-photos/${path}`, {
-              method: 'POST',
-              headers: { 'apikey': state.sbKey, 'Authorization': 'Bearer ' + state.sbKey, 'Content-Type': 'image/jpeg' },
-              body: blob
-            });
-            if (upRes.ok) photo_url = `${state.sbUrl.replace(/\/$/, '')}/storage/v1/object/public/item-photos/${path}`;
-          }
-          if (id) {
-            const beforeItem = state.items.find(i => i.id === id);
-            const prevQty = beforeItem ? beforeItem.quantity : null;
-            await sbFetch(`/rest/v1/items?id=eq.${id}`, {
-              method: 'PATCH',
-              body: JSON.stringify({ zone_id, name, spec, quantity, unit, photo_url, updated_at: now })
-            });
-            // 수량이 바뀌는 수정이면 입출고 기록도 남긴다 (예전에는 기록이 빠져 있었다)
-            if (prevQty !== null && prevQty !== quantity) {
+      beginMutation();
+      try {
+        if (isLive()) {
+          let logError = null;
+          try {
+            if (photo_url && photo_url.startsWith('data:image')) {
+              const blob = await (await fetch(photo_url)).blob();
+              const path = `${zone_id}/${Date.now()}.jpg`;
+              const upRes = await fetch(`${state.sbUrl.replace(/\/$/, '')}/storage/v1/object/item-photos/${path}`, {
+                method: 'POST',
+                headers: { 'apikey': state.sbKey, 'Authorization': 'Bearer ' + state.sbKey, 'Content-Type': 'image/jpeg' },
+                body: blob
+              });
+              if (upRes.ok) photo_url = `${state.sbUrl.replace(/\/$/, '')}/storage/v1/object/public/item-photos/${path}`;
+            }
+            if (id) {
+              const beforeItem = state.items.find(i => i.id === id);
+              const prevQty = beforeItem ? beforeItem.quantity : null;
+              await sbFetch(`/rest/v1/items?id=eq.${id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ zone_id, name, spec, quantity, unit, photo_url, updated_at: now })
+              });
+              // 수량이 바뀌는 수정이면 입출고 기록도 남긴다 (예전에는 기록이 빠져 있었다)
+              if (prevQty !== null && prevQty !== quantity) {
+                try {
+                  await insertStockLog({ item_id: id, zone_id, item_name: name, delta: quantity - prevQty, after_qty: quantity });
+                } catch (e) {
+                  console.error('stock_logs insert 실패', e);
+                  logError = e;
+                }
+              }
+            } else {
+              const created = await sbFetch('/rest/v1/items', {
+                method: 'POST',
+                headers: { 'Prefer': 'return=representation' },
+                body: JSON.stringify({ zone_id, name, spec, quantity, unit, photo_url, updated_at: now })
+              });
+              const createdId = (Array.isArray(created) && created[0]) ? created[0].id : null;
+              // 새 품목 등록도 입출고 기록에 남긴다 (등록 수량을 입고로 기록)
               try {
-                await insertStockLog({ item_id: id, zone_id, item_name: name, delta: quantity - prevQty, after_qty: quantity });
+                await insertStockLog({ item_id: createdId, zone_id, item_name: name, delta: quantity, after_qty: quantity });
               } catch (e) {
                 console.error('stock_logs insert 실패', e);
                 logError = e;
               }
             }
-          } else {
-            const created = await sbFetch('/rest/v1/items', {
-              method: 'POST',
-              headers: { 'Prefer': 'return=representation' },
-              body: JSON.stringify({ zone_id, name, spec, quantity, unit, photo_url, updated_at: now })
-            });
-            const createdId = (Array.isArray(created) && created[0]) ? created[0].id : null;
-            // 새 품목 등록도 입출고 기록에 남긴다 (등록 수량을 입고로 기록)
-            try {
-              await insertStockLog({ item_id: createdId, zone_id, item_name: name, delta: quantity, after_qty: quantity });
-            } catch (e) {
-              console.error('stock_logs insert 실패', e);
-              logError = e;
-            }
+            await loadData();
+          } catch (e) {
+            console.error(e);
+            alert('저장에 실패했어요.\n' + (e.message || e));
+            return;
           }
-          await loadData();
-        } catch (e) {
-          console.error(e);
-          alert('저장에 실패했어요.\n' + (e.message || e));
-          return;
-        }
-        if (logError) {
-          toast('자재는 저장했지만 입출고 기록을 남기지 못했어요: ' + (logError.message || logError));
-        }
-      } else {
-        if (id) {
-          const idx = state.items.findIndex(i => i.id === id);
-          const prev = idx >= 0 ? state.items[idx] : null;
-          const prevQty = prev ? prev.quantity : null;
-          if (idx >= 0) state.items[idx] = { id, zone_id, name, spec, quantity, unit, photo_url, updated_at: now };
-          if (prevQty !== null && prevQty !== quantity) {
-            state.logs.unshift({ id: String(Date.now() + 1), item_id: id, zone_id, item_name: name, delta: quantity - prevQty, after_qty: quantity, created_at: now });
+          if (logError) {
+            toast('자재는 저장했지만 입출고 기록을 남기지 못했어요: ' + (logError.message || logError));
           }
         } else {
-          const newId = String(Date.now());
-          state.items.unshift({ id: newId, zone_id, name, spec, quantity, unit, photo_url, updated_at: now });
-          state.logs.unshift({ id: String(Date.now() + 1), item_id: newId, zone_id, item_name: name, delta: quantity, after_qty: quantity, created_at: now });
+          if (id) {
+            const idx = state.items.findIndex(i => i.id === id);
+            const prev = idx >= 0 ? state.items[idx] : null;
+            const prevQty = prev ? prev.quantity : null;
+            if (idx >= 0) state.items[idx] = { id, zone_id, name, spec, quantity, unit, photo_url, updated_at: now };
+            if (prevQty !== null && prevQty !== quantity) {
+              state.logs.unshift({ id: String(Date.now() + 1), item_id: id, zone_id, item_name: name, delta: quantity - prevQty, after_qty: quantity, created_at: now });
+            }
+          } else {
+            const newId = String(Date.now());
+            state.items.unshift({ id: newId, zone_id, name, spec, quantity, unit, photo_url, updated_at: now });
+            state.logs.unshift({ id: String(Date.now() + 1), item_id: newId, zone_id, item_name: name, delta: quantity, after_qty: quantity, created_at: now });
+          }
+          saveLocal();
+          render();
         }
-        saveLocal();
-        render();
+        closeModal();
+      } finally {
+        endMutation();
       }
-      closeModal();
     }
 
     // 자재 삭제 (품목 카드의 휴지통 버튼과 수정 모달의 삭제 버튼이 함께 쓴다)
@@ -2831,25 +3218,30 @@
         danger: true
       });
       if (!ok) return false;
-      if (isLive()) {
-        try {
-          await sbFetch(`/rest/v1/items?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
-        } catch (e) {
-          console.error(e);
-          alert('자재 삭제에 실패했어요.\n' + (e.message || e));
-          return false;
+      beginMutation();
+      try {
+        if (isLive()) {
+          try {
+            await sbFetch(`/rest/v1/items?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+          } catch (e) {
+            console.error(e);
+            alert('자재 삭제에 실패했어요.\n' + (e.message || e));
+            return false;
+          }
+          state.items = state.items.filter(i => i.id !== id);
+          render();
+          toast(`'${item.name}' 자재를 삭제했어요.`);
+          await loadData();
+          return true;
         }
         state.items = state.items.filter(i => i.id !== id);
+        saveLocal();
         render();
         toast(`'${item.name}' 자재를 삭제했어요.`);
-        await loadData();
         return true;
+      } finally {
+        endMutation();
       }
-      state.items = state.items.filter(i => i.id !== id);
-      saveLocal();
-      render();
-      toast(`'${item.name}' 자재를 삭제했어요.`);
-      return true;
     }
 
     async function deleteItem() {
@@ -2882,6 +3274,7 @@
       const r = confirmResolve;
       confirmResolve = null;
       if (r) r(Boolean(answer));
+      applyPendingSync(); // 확인 모달 중 보류해 둔 최신 데이터를 닫자마자 반영
     }
 
     document.addEventListener('keydown', e => {
@@ -2926,28 +3319,32 @@
         danger: true
       });
       if (!ok) return;
-
-      if (isLive()) {
-        if (!log.id) { toast('이 기록은 삭제할 수 없어요. (ID 없음)'); return; }
-        try {
-          await sbFetch(`/rest/v1/stock_logs?id=eq.${encodeURIComponent(log.id)}`, { method: 'DELETE' });
-        } catch (e) {
-          console.error(e);
-          alert('기록 삭제에 실패했어요.\n' + (e.message || e));
-          return;
+      beginMutation();
+      try {
+        if (isLive()) {
+          if (!log.id) { toast('이 기록은 삭제할 수 없어요. (ID 없음)'); return; }
+          try {
+            await sbFetch(`/rest/v1/stock_logs?id=eq.${encodeURIComponent(log.id)}`, { method: 'DELETE' });
+          } catch (e) {
+            console.error(e);
+            alert('기록 삭제에 실패했어요.\n' + (e.message || e));
+            return;
+          }
         }
-      }
 
-      const at = state.logs.indexOf(log);
-      state.logs.splice(at >= 0 ? at : index, 1);
-      if (isLive()) {
-        render();
-        toast('기록 1건을 삭제했어요. 재고 수량은 그대로입니다.');
-        loadData(); // 다른 기기에서 쌓인 기록과 다시 맞춘다
-      } else {
-        saveLocal();
-        render();
-        toast('기록 1건을 삭제했어요. 재고 수량은 그대로입니다.');
+        const at = state.logs.indexOf(log);
+        state.logs.splice(at >= 0 ? at : index, 1);
+        if (isLive()) {
+          render();
+          toast('기록 1건을 삭제했어요. 재고 수량은 그대로입니다.');
+          loadData(); // 다른 기기에서 쌓인 기록과 다시 맞춘다
+        } else {
+          saveLocal();
+          render();
+          toast('기록 1건을 삭제했어요. 재고 수량은 그대로입니다.');
+        }
+      } finally {
+        endMutation();
       }
     }
 
@@ -2967,25 +3364,29 @@
         danger: true
       });
       if (!ok) return;
-
-      if (isLive()) {
-        try {
-          // PostgREST는 조건 없는 전체 삭제를 막으므로 항상 참인 조건(id not null)을 쓴다
-          await sbFetch('/rest/v1/stock_logs?id=not.is.null', { method: 'DELETE' });
-        } catch (e) {
-          console.error(e);
-          alert('전체 기록 삭제에 실패했어요.\n' + (e.message || e));
-          return;
+      beginMutation();
+      try {
+        if (isLive()) {
+          try {
+            // PostgREST는 조건 없는 전체 삭제를 막으므로 항상 참인 조건(id not null)을 쓴다
+            await sbFetch('/rest/v1/stock_logs?id=not.is.null', { method: 'DELETE' });
+          } catch (e) {
+            console.error(e);
+            alert('전체 기록 삭제에 실패했어요.\n' + (e.message || e));
+            return;
+          }
+          state.logs = [];
+          render();
+          toast(`입출고 기록 ${total}건을 모두 비웠어요. 재고 수량은 그대로입니다.`);
+          loadData();
+        } else {
+          state.logs = [];
+          saveLocal();
+          render();
+          toast(`입출고 기록 ${total}건을 모두 비웠어요. 재고 수량은 그대로입니다.`);
         }
-        state.logs = [];
-        render();
-        toast(`입출고 기록 ${total}건을 모두 비웠어요. 재고 수량은 그대로입니다.`);
-        loadData();
-      } else {
-        state.logs = [];
-        saveLocal();
-        render();
-        toast(`입출고 기록 ${total}건을 모두 비웠어요. 재고 수량은 그대로입니다.`);
+      } finally {
+        endMutation();
       }
     }
 
@@ -3060,6 +3461,7 @@
     async function mutatePurchase(mutate, failMsg) {
       const before = (state.purchase || []).map(p => Object.assign({}, p));
       const draftBefore = Object.assign({}, state.buyDraft || {});
+      beginMutation();
       try {
         if (isLive()) await fetchPurchaseRow();
         mutate();
@@ -3073,6 +3475,8 @@
         render();
         toast(failMsg + ': ' + (e.message || e));
         return false;
+      } finally {
+        endMutation();
       }
     }
 
@@ -3211,6 +3615,9 @@
     // 데스크탑은 데이터를 기다리는 동안 칼럼에 불러오는 중 안내를 보여 준다
     if (isDesktop()) render();
     loadData();
+    // 5초 간격 백그라운드 자동 동기화 + Realtime 보조 구독 시작 (구독이 안 되면 폴링이 항상 백업한다)
+    startAutoSync();
+    startRealtime();
   </script>
 </body>
 </html>

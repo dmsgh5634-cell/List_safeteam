@@ -82,6 +82,27 @@ def route_handler(route):
             row['created_at'] = '2026-12-18T08:20:00+09:00'
             state['logs'].insert(0, row)
             return route.fulfill(status=201, content_type='application/json', body=json.dumps([row]))
+        if path.endswith('/rest/v1/stock_logs') and method == 'DELETE':
+            if 'id=not.is.null' in url:
+                state['logs'].clear()
+            else:
+                lid = re.search(r'id=eq\.([^&]+)', url)
+                if lid:
+                    state['logs'][:] = [l for l in state['logs'] if l['id'] != lid.group(1)]
+            return route.fulfill(status=204, body='')
+        if path.endswith('/rest/v1/zones') and method == 'POST':
+            # Supabase upsert(on_conflict=id)처럼 동작하도록 예약 행(도면·구매목록)을 저장한다
+            body = json.loads(req.post_data or '{}')
+            rows = body if isinstance(body, list) else [body]
+            for row in rows:
+                found = False
+                for z in state['zones']:
+                    if z['id'] == row.get('id'):
+                        z.update(row)
+                        found = True
+                if not found:
+                    state['zones'].append(row)
+            return route.fulfill(status=201, content_type='application/json', body=json.dumps(rows))
         if path.endswith('/rest/v1/items') and method == 'POST':
             body = json.loads(req.post_data or '{}')
             state['nextid'] += 1
@@ -109,6 +130,32 @@ def route_handler(route):
     if path.endswith('/rest/v1/zones'):
         return route.fulfill(status=200, content_type='application/json', body=json.dumps(state['zones']))
     return route.fulfill(status=200, content_type='application/json', body='[]')
+
+
+realtime_ws = []
+
+
+def ws_handler(ws):
+    """가짜 Supabase Realtime WebSocket: phx_join 에 ok 응답을 돌려 연결 성공 상태로 둔다."""
+    realtime_ws.append(ws)
+
+    def on_message(msg):
+        try:
+            data = json.loads(msg)
+        except Exception:
+            return
+        if data.get('event') == 'phx_join':
+            topic = data.get('topic', '')
+            table = str(topic).split(':')[-1]
+            reply = {'ref': data.get('ref'), 'event': 'phx_reply', 'topic': topic,
+                     'payload': {'status': 'ok', 'response': {'postgres_changes': [
+                         {'id': 1, 'event': '*', 'schema': 'public', 'table': table}]}}}
+            try:
+                ws.send(json.dumps(reply))
+            except Exception:
+                pass
+
+    ws.on_message(on_message)
 
 
 class Check:
@@ -157,6 +204,7 @@ def main():
         page.on('pageerror', lambda e: page_errors.append(str(e)))
         page.on('console', lambda m: page_errors.append('console:' + m.text) if m.type == 'error' else None)
         page.route('**/*', route_handler)
+        page.route_web_socket(re.compile(r'^ws://localdb\.test/.*'), ws_handler)
         page.goto(f'http://127.0.0.1:{port}/index.html', wait_until='load')
         page.wait_for_timeout(700)
 
