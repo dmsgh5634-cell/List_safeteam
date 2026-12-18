@@ -188,6 +188,48 @@ def dup_ids(page):
     }""")
 
 
+def qr_status(page, root):
+    """설정 화면 하나의 공용 QR 상태를 읽는다 — 캔버스 개수·픽셀·QR 모듈 일치·주소·복사 버튼."""
+    return page.evaluate("""(root) => {
+      const el = document.querySelector(root);
+      if (!el) return null;
+      const canvases = el.querySelectorAll('canvas.qr-canvas');
+      const res = {
+        canvases: canvases.length,
+        copyBtn: !!el.querySelector('.qr-copy-btn'),
+        hasZoneList: el.innerText.includes('구역별'),
+        hasZoneParam: el.innerText.includes('?zone='),
+        innerText: el.innerText,
+        urlEl: (el.querySelector('#publicQrUrl') || {}).textContent || ''
+      };
+      const cv = canvases[0];
+      if (!cv) return res;
+      const ctx = cv.getContext('2d');
+      const img = ctx.getImageData(0, 0, cv.width, cv.height).data;
+      let dark = 0;
+      for (let i = 0; i < img.length; i += 4) if (img[i] < 128) dark++;
+      const text = cv.getAttribute('data-qr') || '';
+      let mismatches = -1, modules = 0;
+      try {
+        const m = QR.build(text);
+        const quiet = 4;
+        const scale = cv.width / (m.size + quiet * 2);
+        mismatches = 0; modules = m.size;
+        for (let r = 0; r < m.size; r++) for (let c = 0; c < m.size; c++) {
+          const x = Math.floor((c + quiet + 0.5) * scale);
+          const y = Math.floor((r + quiet + 0.5) * scale);
+          const isDark = img[(y * cv.width + x) * 4] < 128;
+          if (isDark !== !!m.modules[r][c]) mismatches++;
+        }
+      } catch (e) { mismatches = -2; }
+      Object.assign(res, {
+        width: cv.width, height: cv.height, dark, total: cv.width * cv.height,
+        dataQr: text, modules, mismatches
+      });
+      return res;
+    }""", root)
+
+
 def col_x(page, name):
     return page.eval_on_selector(f'[data-col="{name}"]', 'el => el.getBoundingClientRect().x')
 
@@ -197,6 +239,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(args=['--no-sandbox'])
         ctx = browser.new_context(viewport={'width': 1440, 'height': 900})
+        ctx.grant_permissions(['clipboard-read', 'clipboard-write'])
         ctx.add_init_script("localStorage.setItem('wh_sb_url','http://localdb.test');"
                             "localStorage.setItem('wh_sb_key','test-key');")
         page = ctx.new_page()
@@ -274,9 +317,25 @@ def main():
         page.click('.col-map .desk-btn')
         page.wait_for_timeout(300)
         c.eq(page.eval_on_selector('#settingsDrawer', 'el => getComputedStyle(el).display'), 'flex', '설정 드로어 열림')
-        c.ok(page.eval_on_selector('#settingsDrawerBody', 'el => !!el.querySelector("#cfgUrl")'), '설정 드로어에 QR·연결 내용')
-        qr = page.eval_on_selector('#settingsDrawerBody code', 'el => el.textContent')
-        c.ok('?zone=' in qr and '#tab=' not in qr, 'QR 주소에 탭 해시가 섞이지 않음', f'({qr})')
+        c.ok(page.eval_on_selector('#settingsDrawerBody', 'el => !!el.querySelector("#cfgUrl")'), '설정 드로어에 Supabase 연결 내용')
+        base_url = f'http://127.0.0.1:{port}/index.html'
+        qs = qr_status(page, '#settingsDrawerBody')
+        c.eq(qs['canvases'], 1, '설정 드로어: 공용 QR 캔버스 1개만 표시')
+        c.ok('공용 QR 코드' in qs['innerText'], '설정 드로어: 공용 QR 코드 제목 표시')
+        c.ok(not qs['hasZoneList'] and not qs['hasZoneParam'], '설정 드로어: 구역별 QR(?zone=) 목록 제거됨')
+        c.eq(qs['dataQr'], base_url, '설정 드로어: QR 주소는 자재창고 메인 페이지 공용 주소')
+        c.eq(qs['urlEl'], base_url, '설정 드로어: 표시된 공용 주소도 메인 페이지 주소')
+        c.ok(qs['width'] >= 200 and qs['height'] >= 200 and qs['dark'] > qs['total'] * 0.1 and qs['dark'] < qs['total'] * 0.6,
+             '설정 드로어: QR 캔버스에 실제 QR 이미지 픽셀 렌더', f"(w={qs['width']}, dark={qs['dark']}/{qs['total']})")
+        c.eq(qs['mismatches'], 0, '설정 드로어: 캔버스 픽셀이 공용 주소 QR 모듈과 정확히 일치')
+        c.ok(qs['copyBtn'], '설정 드로어: 공용 주소 복사 버튼 표시')
+        page.click('#settingsDrawerBody .qr-copy-btn')
+        page.wait_for_timeout(250)
+        toast_txt = page.evaluate("() => { const t = document.getElementById('toast'); return t ? [t.textContent, t.classList.contains('show')] : null; }")
+        c.ok(toast_txt and toast_txt[1] and '복사' in toast_txt[0], '설정 드로어: 복사 누르면 토스트 피드백 표시', str(toast_txt))
+        c.ok('복사됨' in page.eval_on_selector('#settingsDrawerBody .qr-copy-btn', 'el => el.textContent'), '설정 드로어: 복사 버튼도 복사됨 상태로 피드백')
+        clip = page.evaluate("async () => { try { return await navigator.clipboard.readText(); } catch (e) { return 'ERR:' + e.message; } }")
+        c.eq(clip, base_url, '설정 드로어: 클립보드에 공용 주소가 복사됨')
         c.eq(dup_ids(page), [], 'DOM ID 중복 없음 (드로어 열림)')
         page.screenshot(path=f'{OUT}/03-desktop-settings-drawer.png')
         page.keyboard.press('Escape')
@@ -431,6 +490,22 @@ def main():
         page.click('nav.bottom-nav .nav-btn[data-tab="settings"]')
         page.wait_for_timeout(250)
         c.ok(page.eval_on_selector('#appMain', 'el => !!el.querySelector("#cfgUrl")'), '모바일 QR·연결 탭 표시')
+        base_url = f'http://127.0.0.1:{port}/index.html'
+        qm = qr_status(page, '#appMain')
+        c.eq(qm['canvases'], 1, '모바일 설정 탭: 공용 QR 캔버스 1개만 표시')
+        c.ok(not qm['hasZoneList'] and not qm['hasZoneParam'], '모바일 설정 탭: 구역별 QR(?zone=) 목록 제거됨')
+        c.eq(qm['dataQr'], base_url, '모바일 설정 탭: QR 주소는 자재창고 메인 페이지 공용 주소')
+        c.eq(qm['urlEl'], base_url, '모바일 설정 탭: 표시된 공용 주소')
+        c.ok(qm['width'] >= 200 and qm['dark'] > qm['total'] * 0.1 and qm['dark'] < qm['total'] * 0.6,
+             '모바일 설정 탭: QR 캔버스에 실제 QR 이미지 픽셀 렌더', f"(w={qm['width']}, dark={qm['dark']}/{qm['total']})")
+        c.eq(qm['mismatches'], 0, '모바일 설정 탭: 캔버스 픽셀이 공용 주소 QR 모듈과 정확히 일치')
+        c.ok(qm['copyBtn'], '모바일 설정 탭: 공용 주소 복사 버튼 표시')
+        page.click('#appMain .qr-copy-btn')
+        page.wait_for_timeout(250)
+        tm = page.evaluate("() => { const t = document.getElementById('toast'); return t ? [t.textContent, t.classList.contains('show')] : null; }")
+        c.ok(tm and tm[1] and '복사' in tm[0], '모바일 설정 탭: 복사 시 토스트 피드백 표시', str(tm))
+        c.ok('복사됨' in page.eval_on_selector('#appMain .qr-copy-btn', 'el => el.textContent'), '모바일 설정 탭: 복사 버튼 피드백')
+        page.screenshot(path=f'{OUT}/08-mobile-390-settings.png')
         c.eq(dup_ids(page), [], 'DOM ID 중복 없음 (390px)')
         page.click('nav.bottom-nav .nav-btn[data-tab="map"]')
         page.wait_for_timeout(200)
@@ -494,6 +569,13 @@ def main():
         c.eq(page.eval_on_selector('#deskDash', 'el => getComputedStyle(el).display'), 'grid', '?zone=C 로 열어도 3분할')
         c.ok('C구역' in page.eval_on_selector('#colAllBody .section-head', 'el => el.innerText'), '?zone=C: 2칼럼이 C구역 목록')
         c.ok(page.eval_on_selector_all('#colMapBody .blk.picked', 'els => els.length') == 1, '?zone=C: 도면에 C구역 표시')
+        page.click('.col-map .desk-btn')
+        page.wait_for_timeout(250)
+        zq = qr_status(page, '#settingsDrawerBody')
+        c.eq(zq['dataQr'], base_url, '?zone=C 로 들어와도 공용 QR 주소에는 구역 파라미터·해시가 섞이지 않음')
+        c.ok(zq['mismatches'] == 0, '?zone=C 상태의 설정 드로어에서도 공용 QR 렌더')
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(200)
         page.goto(f'http://127.0.0.1:{port}/index.html#tab=purchase', wait_until='load')
         page.wait_for_timeout(700)
         c.eq(page.eval_on_selector('#deskDash', 'el => getComputedStyle(el).display'), 'grid', '#tab=purchase 해시로 열어도 3분할')
